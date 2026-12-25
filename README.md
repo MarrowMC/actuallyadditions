@@ -2,7 +2,7 @@
 
 ![Actually Additions Empowerer running on standalone Minecraft 26.4.1](docs/cover.webp)
 
-Unofficial, clean-room [Marrow](https://marrowmc.com) port of [Actually Additions](https://github.com/Ellpeck/ActuallyAdditions) (`v1.3.26`, commit `cd9d9c63254f471f966ee51b078afdf47af5f852`, MIT) written in Blood `0.0.22` for unmodified vanilla Minecraft `26.4.1`.
+Unofficial, clean-room [Marrow](https://marrowmc.com) port of [Actually Additions](https://github.com/Ellpeck/ActuallyAdditions) (`v1.3.26`, commit `cd9d9c63254f471f966ee51b078afdf47af5f852`, MIT) written in Blood `0.0.23` for unmodified vanilla Minecraft `26.4.1`.
 
 > **Unofficial port notice:** This project is not made by, endorsed by, or affiliated with Ellpeck, Mrbysco, Flanks255, or the upstream Actually Additions contributors. See `LICENSE`, `LICENSE-UPSTREAM`, and `THIRD_PARTY_NOTICES.md`.
 
