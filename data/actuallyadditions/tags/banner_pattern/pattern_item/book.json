@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "actuallyadditions:book",
-      "required": false
-    }
+    "actuallyadditions:book"
   ]
 }

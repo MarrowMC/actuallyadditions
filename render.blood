@@ -279,16 +279,18 @@ pub fn render_world_3d(mut st: LiveState) needs { marrow.WorldRead, marrow.Gpu }
         if lk.a.dim == cam.dim && (!lk.invisible || see_invis) {
             let a: [f64; 3] = [lk.a.x.to_f64() + 0.5, lk.a.y.to_f64() + 0.5, lk.a.z.to_f64() + 0.5]
             let b: [f64; 3] = [lk.b.x.to_f64() + 0.5, lk.b.y.to_f64() + 0.5, lk.b.z.to_f64() + 0.5]
-            let alpha: u32 = if lk.invisible { 0x60u32 } else { 0xC8u32 }
+            let alpha: u32 = if lk.invisible { 0x60u32 } else { 0xDCu32 }
             let rgb: u32 = if lk.laser_type == LASER_ENERGY {
-                0xE83030u32
+                0xFF1E1Eu32
             } else if lk.laser_type == LASER_FLUID {
                 0x2E80F4u32
             } else {
                 0x36C94Eu32
             }
-            add_beam_seg(mut st.render.beams, cam, a, b, 0.08f32, 1.3f32, (rgb << 8u32) | alpha)
-            add_beam_seg(mut st.render.beams, cam, a, b, 0.03f32, 2.0f32, 0xFFFFFF00u32 | alpha)
+            let outer_glow: f32 = if lk.laser_type == LASER_ENERGY { 0.65f32 } else { 0.9f32 }
+            let core_rgb: u32 = if lk.laser_type == LASER_ENERGY { 0xFF9A9Au32 } else { 0xFFFFFFu32 }
+            add_beam_seg(mut st.render.beams, cam, a, b, 0.09f32, outer_glow, (rgb << 8u32) | alpha)
+            add_beam_seg(mut st.render.beams, cam, a, b, 0.028f32, 1.1f32, (core_rgb << 8u32) | alpha)
         }
         li += 1u64
     }

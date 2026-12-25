@@ -5,7 +5,7 @@ Mod {
     name: "Actually Additions (Unofficial Marrow Port)"
     version: "0.0.1"
     side: .Both
-    sdk: "^0.3.7"
+    sdk: "^0.3.9"
     mc: ["26.4.1"]
     license: "MIT"
     description: "Automation, wireless laser relays, phantomfaces, Atomic Reconstructor, Empowerer, canola oil power, crops, coffee, drills, and handy gadgets. Unofficial Marrow port of Ellpeck/ActuallyAdditions (v1.3.26)."
@@ -30,6 +30,7 @@ Mod {
     ]
     namespaces: ["actuallyadditions"]
     has_config_screen: true
+    include_c_tags: true
     caps: [.Machine, .Render, .WorldRead, .WorldWrite, .Gen, .Input, .Hud, .Assets, .Net, .Save]
     hooks: [
         .Init,
@@ -53,6 +54,9 @@ Mod {
         .LootModify,
         .CraftEval,
         .Dispense,
+        .ItemPickup,
+        .AnvilEval,
+        .ExplosionDetonate,
         .PortIo,
         .NetC2s,
         .NetS2c,

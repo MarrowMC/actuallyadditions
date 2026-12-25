@@ -33,6 +33,18 @@ test "mcnt_exact_counts_and_valid_pack" {
     assert v.block_base_count() == 21u32
     // 4 crops linked to `age` 0..7
     assert v.state_prop_link_count() == 4u32
+    // 1 Engineer PoiType + 1 Engineer VillagerProfession (MEXT/MPOI + MVPR)
+    assert v.poi_type_count() == 1u32
+    assert v.villager_prof_count() == 1u32
+    // All 25 ItemEnergy entries resolve to positive CF capacity
+    let ei: u64 = 0u64
+    while ei < ENERGY_ITEM_COUNT {
+        let p: str = energy_item_path(ei)
+        assert !p.is_empty()
+        assert energy_spec_for_item(aa_hash(p)).cap > 0i32
+        ei += 1u64
+    }
+    assert energy_item_path(ENERGY_ITEM_COUNT).is_empty()
 }
 
 test "recipe_book_exact_counts_and_matching" {
@@ -147,6 +159,8 @@ test "world_save_roundtrip_and_corrupt_fail_closed" {
     assert toggle_laser_link(mut st, p1, p2) == 1u8
     st.worms.push(WormNode { pos: p1, entity_bits: 77u64, timer: 42i32, is_snail: true })
     st.players.push(PlayerSave { uuid_hi: 1u64, uuid_lo: 2u64, book_gotten: true, has_bat_wings: true, bat_wings_fly_time: 120i32 })
+    push_pending_drop(mut st.pending_drops, p1, stack_new(id_h("minecraft:diamond"), 3i32, 0u32))
+    push_pending_drop(mut st.pending_drops, p1, stack_new(id_h("minecraft:diamond"), 2i32, 0u32))
     // Set transient screen state; must NOT persist!
     st.ui.screen_id = SCR_MACHINE
     st.ui.config_open = true
@@ -158,6 +172,7 @@ test "world_save_roundtrip_and_corrupt_fail_closed" {
     assert st2.links.len() == 1u64
     assert st2.worms.len() == 1u64 && st2.worms[0u64].is_snail && st2.worms[0u64].timer == 42i32
     assert st2.players.len() == 1u64 && st2.players[0u64].book_gotten && st2.players[0u64].bat_wings_fly_time == 120i32
+    assert st2.pending_drops.len() == 1u64 && st2.pending_drops[0u64].stack.count == 5i32
     assert st2.machines[2u64].energy == 12345i32 && st2.machines[2u64].pulse_mode && st2.machines[2u64].fw.flight_time == 4i32
     assert st2.ui.screen_id == SCR_NONE && !st2.ui.config_open
 
@@ -494,7 +509,15 @@ priv fn hot_path_zero_alloc_probe() -> bool {
 test "crusher_double_autosplit_and_coal_generator_simhost" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
+    marrow.sim_set_item_fuel(sim, aa_hash("tiny_coal"), marrow.FuelInfo { burn_ticks: 200i32, speed_mult: 1.0f32, remainder_hash: 0u64, remainder_meta_id: 0u32 })
+    marrow.sim_set_item_fuel(sim, id_h("minecraft:lava_bucket"), marrow.FuelInfo { burn_ticks: 20000i32, speed_mult: 1.0f32, remainder_hash: id_h("minecraft:bucket"), remainder_meta_id: 0u32 })
+    marrow.sim_set_item_fuel(sim, id_h("example:custom_fuel"), marrow.FuelInfo { burn_ticks: 50i32, speed_mult: 1.0f32, remainder_hash: 0u64, remainder_meta_id: 0u32 })
     provide { marrow.SimHost(sim) } {
+        assert machine_can_insert_slot_live(0i32, MK_COAL_GENERATOR, 0u64, id_h("example:custom_fuel"), 0u32, true)
+        assert !machine_can_insert_slot_live(0i32, MK_COAL_GENERATOR, 0u64, id_h("minecraft:stone"), 0u32, true)
+        assert !machine_can_insert_slot_live(0i32, MK_COAL_GENERATOR, 0u64, aa_hash("tiny_coal"), marrow.META_ID_INVALID, true)
+        assert machine_can_extract_slot_live(0i32, MK_COAL_GENERATOR, 0u64, stack_new(id_h("minecraft:bucket"), 1i32, 0u32), true)
+        assert !machine_can_extract_slot_live(0i32, MK_COAL_GENERATOR, 0u64, stack_new(id_h("example:custom_fuel"), 1i32, 0u32), true)
         let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
         let st: LiveState = live_state_new()
         let cg: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }, MK_COAL_GENERATOR, DIR_NORTH, st.cfg)
@@ -508,6 +531,12 @@ test "crusher_double_autosplit_and_coal_generator_simhost" {
         }
         assert stack_is_empty(st.machines[0u64].slots[0u64])
         assert st.machines[0u64].energy == 4000i32
+
+        // Lava bucket leaves empty bucket crafting remainder in slot 0 and starts 20000t burn.
+        st.machines[0u64].slots[0u64] = stack_new(id_h("minecraft:lava_bucket"), 1i32, 0u32)
+        tick_all_machines(mut st)
+        assert st.machines[0u64].slots[0u64].item_hash == id_h("minecraft:bucket")
+        assert st.machines[0u64].prog1 == 20000i32
 
         // Double Crusher with auto_split splits 2 allium into both lanes and outputs 3+3=6 magenta dye!
         let dc: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 5i32, y: 64i32, z: 0i32 }, MK_CRUSHER_DOUBLE, DIR_NORTH, st.cfg)
@@ -599,5 +628,175 @@ test "xp_solidifier_exact_xp_and_config_lifecycle" {
         on_world_load()
         on_world_save()
         on_shutdown()
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn parity_zero_alloc_probe() -> bool {
+    let slots: [AaStack; 12] = [stack_empty(); 12]
+    let put: i32 = insert_into_slot_range(mut slots, 6u64, 12u64, stack_new(id_h("minecraft:wheat"), 10i32, 0u32), 64i32, false)
+    let ok_f: bool = floor_i32(-0.1) == -1i32 && floor_i32(-3.0) == -3i32 && floor_i32(2.9) == 2i32
+    let ok_s: bool = is_farmer_seed(aa_hash("canola_seeds")) && is_farmer_seed(id_h("minecraft:nether_wart")) && !is_farmer_seed(id_h("minecraft:wheat"))
+    let ok_e: bool = energy_item_path(0u64) == "drill_light_blue" && energy_item_path(24u64) == "handheld_filler"
+    let ok_m: bool = !block_event_has_item_meta(0u32, 2u32)
+        && !block_event_has_item_meta(16u32, 0u32)
+        && !block_event_has_item_meta(16u32, marrow.META_ID_INVALID)
+        && block_event_has_item_meta(16u32, 2u32)
+    put == 10i32 && stack_is_empty(slots[0u64]) && slots[6u64].count == 10i32 && ok_f && ok_s && ok_e && ok_m
+}
+
+test "shock_suppressor_explosion_detonate_simhost" {
+    assert parity_zero_alloc_probe()
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
+        let st: LiveState = live_state_new()
+        let sup: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }, MK_SHOCK_SUPPRESSOR, DIR_NORTH, st.cfg)
+        // 600 CF protects exactly 2 of the 3 in-range blocks; (6, 64, 0) is out of range (distSq = 36 > 25).
+        sup.energy = 600i32
+        st.machines.push(move sup)
+        let blocks: [(i32, i32, i32); 4] = [
+            (6i32, 64i32, 0i32),
+            (1i32, 64i32, 0i32),
+            (3i32, 64i32, 4i32),
+            (2i32, 64i32, 0i32),
+        ]
+        let ents: [ai.EntityId; 0] = []
+        marrow.sim_begin_explosion(sim, blocks, ents)
+        let ev: marrow.ExplosionDetonateEvent = marrow.ExplosionDetonateEvent {
+            dim: 0i32,
+            center: marrow.Vec3d { x: 2.0, y: 64.0, z: 0.0 },
+            radius: 4.0f32,
+            source_entity: ai.ENTITY_NULL,
+            block_count: 4u32,
+            entity_count: 0u32,
+        }
+        assert handle_explosion_detonate(mut st, ev)
+        let (kept_b, _) = marrow.sim_end_explosion(sim)
+        assert st.machines[0u64].energy == 0i32
+        assert kept_b.len() == 2u64
+        assert kept_b[0u64].0 == 6i32 && kept_b[1u64].0 == 2i32
+
+        // Out-of-energy suppressor leaves all blocks untouched.
+        marrow.sim_begin_explosion(sim, blocks, ents)
+        assert !handle_explosion_detonate(mut st, ev)
+        let (kept_b2, _) = marrow.sim_end_explosion(sim)
+        assert kept_b2.len() == 4u64
+    }
+}
+
+test "powered_furnace_match_cooking_and_detonation_lens_simhost" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    marrow.sim_add_cooking_recipe(
+        sim,
+        marrow.COOKING_SMELTING,
+        id_h("minecraft:raw_iron"),
+        marrow.CookingMatch {
+            result: make_stack_handle(id_h("minecraft:iron_ingot"), 1u32, 0u32),
+            experience: 0.7f32,
+            cooking_time: 200u32,
+        },
+    )
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
+        let st: LiveState = live_state_new()
+        let pf: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }, MK_POWERED_FURNACE, DIR_NORTH, st.cfg)
+        pf.energy = 10000i32
+        pf.auto_split = true
+        pf.slots[0u64] = stack_new(id_h("minecraft:raw_iron"), 2i32, 0u32)
+        st.machines.push(move pf)
+        let t: u32 = 0u32
+        while t < 80u32 {
+            tick_all_machines(mut st)
+            t += 1u32
+        }
+        assert stack_is_empty(st.machines[0u64].slots[0u64])
+        assert stack_is_empty(st.machines[0u64].slots[2u64])
+        assert st.machines[0u64].slots[1u64].item_hash == id_h("minecraft:iron_ingot")
+        assert st.machines[0u64].slots[3u64].item_hash == id_h("minecraft:iron_ingot")
+        // 2 lanes * 80 ticks * 25 CF/t = 4000 CF spent.
+        assert st.machines[0u64].energy == 6000i32
+
+        // Lens of Detonation refuses to fire when energy < 251000 CF (1000 shot + 250000 lens).
+        let ar: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 4i32, y: 64i32, z: 0i32 }, MK_RECONSTRUCTOR, DIR_EAST, st.cfg)
+        ar.slots[0u64] = stack_new(aa_hash("lens_of_detonation"), 1i32, 0u32)
+        ar.energy = 250500i32
+        st.machines.push(move ar)
+        fire_reconstructor(mut st, 1u64)
+        assert st.machines[1u64].energy == 250500i32
+    }
+}
+
+test "sack_auto_insert_pickup_and_pending_drops_simhost" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    setup_sim_player(sim, 1u32, marrow.GAME_MODE_SURVIVAL, 0.5, 64.0, 0.5)
+    provide { marrow.SimHost(sim) } {
+        let st: LiveState = live_state_new()
+        let sack_h: u64 = aa_hash("travelers_sack")
+        let void_h: u64 = aa_hash("void_sack")
+        let d_on: AaItemData = item_data_default()
+        d_on.flags = IDF_AUTO_INSERT
+        d_on.filter = filter_new(4u8, false)
+        let .Some(mid_on) = write_item_data(0u32, d_on, 0i32, false) else { assert false; return }
+
+        // Put enabled sack in slot 0 (selected -> must be skipped!) and slot 1 (non-selected -> receives items).
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 0u16, make_stack_handle(sack_h, 1u32, mid_on))
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 1u16, make_stack_handle(sack_h, 1u32, mid_on))
+
+        let ev_bad: marrow.ItemPickupEvent = marrow.ItemPickupEvent {
+            kind: marrow.PICKUP_KIND_ITEM_ENTITY, player_id: 1u32, dim: 0i32,
+            entity: ai.EntityId { bits: 99u64 }, item_hash: id_h("minecraft:diamond"),
+            meta_id: marrow.META_ID_INVALID, count: 4u32, pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 },
+        }
+        assert handle_item_pickup(st, ev_bad) == 0u32
+
+        // Self-nesting into Traveler's Sack is rejected.
+        let ev_nest: marrow.ItemPickupEvent = marrow.ItemPickupEvent {
+            kind: marrow.PICKUP_KIND_ITEM_ENTITY, player_id: 1u32, dim: 0i32,
+            entity: ai.EntityId { bits: 100u64 }, item_hash: sack_h,
+            meta_id: 0u32, count: 1u32, pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 },
+        }
+        assert handle_item_pickup(st, ev_nest) == 0u32
+
+        // Arrow pickup kind is ignored.
+        let ev_arr: marrow.ItemPickupEvent = marrow.ItemPickupEvent {
+            kind: marrow.PICKUP_KIND_ARROW, player_id: 1u32, dim: 0i32,
+            entity: ai.EntityId { bits: 101u64 }, item_hash: id_h("minecraft:arrow"),
+            meta_id: 0u32, count: 1u32, pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 },
+        }
+        assert handle_item_pickup(st, ev_arr) == 0u32
+
+        // Void sack with whitelist = cobblestone voids cobblestone and leaves diamond alone.
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 1u16, marrow.stack_handle_empty())
+        let dv: AaItemData = item_data_default()
+        dv.flags = IDF_AUTO_INSERT
+        dv.filter = filter_new(4u8, true)
+        dv.filter.items[0u64] = id_h("minecraft:cobblestone")
+        let .Some(mid_v) = write_item_data(0u32, dv, 0i32, false) else { assert false; return }
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 2u16, make_stack_handle(void_h, 1u32, mid_v))
+        let ev_cob: marrow.ItemPickupEvent = marrow.ItemPickupEvent {
+            kind: marrow.PICKUP_KIND_ITEM_ENTITY, player_id: 1u32, dim: 0i32,
+            entity: ai.EntityId { bits: 102u64 }, item_hash: id_h("minecraft:cobblestone"),
+            meta_id: 0u32, count: 16u32, pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 },
+        }
+        assert handle_item_pickup(st, ev_cob) == 16u32
+        let ev_dia: marrow.ItemPickupEvent = marrow.ItemPickupEvent {
+            kind: marrow.PICKUP_KIND_ITEM_ENTITY, player_id: 1u32, dim: 0i32,
+            entity: ai.EntityId { bits: 103u64 }, item_hash: id_h("minecraft:diamond"),
+            meta_id: 0u32, count: 3u32, pos: marrow.Vec3d { x: 0.5, y: 64.0, z: 0.5 },
+        }
+        assert handle_item_pickup(st, ev_dia) == 0u32
+
+        // Pending drops flush cleanly on retry.
+        push_pending_drop(mut st.pending_drops, BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }, stack_new(id_h("minecraft:emerald"), 2i32, 0u32))
+        flush_pending_drops(mut st)
+        assert st.pending_drops.is_empty()
+
+        // Banner pattern default component registration & creative tab charged helper run without error.
+        let _ = apply_banner_pattern_defaults()
+        let _ = sync_creative_tab_charged()
     }
 }

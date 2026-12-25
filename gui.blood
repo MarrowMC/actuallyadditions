@@ -173,14 +173,22 @@ priv fn draw_3x3(
     }
 }
 
-priv fn draw_carried_and_tooltip(carried: AaStack, hov: AaStack, mx: f32, my: f32) needs { marrow.Ui } {
+priv fn draw_carried_and_tooltip(carried: AaStack, hov: AaStack, mx: f32, my: f32) needs { marrow.Ui, marrow.WorldRead } {
     if !stack_is_empty(carried) {
         marrow.Ui.push_layer(marrow.UiLayer.Drag)
         marrow.Ui.item("aa_carried", stack_to_item_view(carried), marrow.rect(mx - 8.0f32, my - 8.0f32, 16.0f32, 16.0f32))
         marrow.Ui.pop_layer()
     } else if !stack_is_empty(hov) {
-        let empty: [str; 0] = []
-        let _: bool = kit_vanilla.mc_item_tooltip_sdk("aa_hov_tt", hov.item_hash, hov.meta_id, empty, "")
+        let es: EnergySpec = energy_spec_for_item(hov.item_hash)
+        if es.cap > 0i32 {
+            let d: AaItemData = read_item_data(hov.meta_id)
+            let cf: str = format_cf(clamp_i32(d.energy, 0i32, es.cap), es.cap)
+            let extra: [str; 1] = [cf]
+            let _: bool = kit_vanilla.mc_item_tooltip_sdk("aa_hov_tt", hov.item_hash, hov.meta_id, extra, "")
+        } else {
+            let empty: [str; 0] = []
+            let _: bool = kit_vanilla.mc_item_tooltip_sdk("aa_hov_tt", hov.item_hash, hov.meta_id, empty, "")
+        }
     }
 }
 
@@ -333,7 +341,10 @@ priv fn render_machine_screen(st: LiveState, idx: u64, pid: u32, vw: f32, vh: f3
         if kit_vanilla.mc_button_sdk(th, "aa_vd_m", if m.ores_only { "Ores" } else { "All" }, true, marrow.rect(lx + 112.0f32, ty + 24.0f32, 48.0f32, 18.0f32)) {
             send_btn(chan, SCR_MACHINE, 0u16, 0i32)
         }
-        kit_vanilla.mc_label_sdk(th, "aa_vd_r", "R: ${m.range}", lx + 114.0f32, ty + 48.0f32)
+        kit_vanilla.mc_label_sdk(th, "aa_vd_r", "R: ${m.range}", lx + 114.0f32, ty + 46.0f32)
+        if m.aux2 > -10000i32 {
+            kit_vanilla.mc_label_sdk(th, "aa_vd_y", "Y: ${m.aux2}", lx + 114.0f32, ty + 58.0f32)
+        }
     } else if k == MK_FIREWORK_BOX {
         let fw: FireworkCfg = m.fw
         kit_vanilla.mc_label_sdk(th, "aa_fw_f", "Flight: ${fw.flight_time}", lx + 34.0f32, ty + 24.0f32)

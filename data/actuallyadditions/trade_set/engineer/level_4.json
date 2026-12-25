@@ -1,0 +1,9 @@
+{
+  "amount": 2,
+  "random_sequence": "actuallyadditions:trade_set/engineer/level_4",
+  "trades": [
+    "actuallyadditions:engineer/4/emerald_iron_casing",
+    "actuallyadditions:engineer/4/empowerer_emerald",
+    "actuallyadditions:engineer/4/emerald_laser_relay_extreme"
+  ]
+}

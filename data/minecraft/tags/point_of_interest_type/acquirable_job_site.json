@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "actuallyadditions:engineer",
-      "required": false
-    }
+    "actuallyadditions:engineer"
   ]
 }
