@@ -152,7 +152,7 @@ pub struct PressRecipe {
     pub out_mb: i32
 }
 
-/// Built-in Actually Additions smelting recipe (pending GAP-ART-06 for full RecipeType.SMELTING).
+/// Built-in Actually Additions smelting recipe record (live Powered Furnace queries `WorldRead.match_cooking`).
 @derive(Copy, Eq)
 pub struct AaSmeltRecipe {
     /// Input item or tag.
@@ -183,7 +183,7 @@ pub struct RecipeBook {
     pub fermenting: Vec<FermentRecipe>
     /// 1 Canola Press recipe.
     pub pressing: Vec<PressRecipe>
-    /// 3 Actually Additions smelting recipes (full smelting awaits GAP-ART-06).
+    /// 3 Actually Additions smelting recipes (also registered in `data/actuallyadditions/recipe/`).
     pub aa_smelt: Vec<AaSmeltRecipe>
 }
 
@@ -613,7 +613,7 @@ pub fn match_coffee_ing(rb: RecipeBook, item_hash: u64) -> Option<CoffeeIngRecip
     .None
 }
 
-/// Finds a matching built-in AA smelting recipe (full RecipeType.SMELTING awaits GAP-ART-06).
+/// Finds a matching built-in AA smelting recipe (live Powered Furnace uses `WorldRead.match_cooking`).
 @budget(max_heap_allocs: 0)
 pub fn match_aa_smelt(rb: RecipeBook, item_hash: u64) -> Option<AaSmeltRecipe> needs { marrow.Data } {
     if item_hash == 0u64 { return .None }

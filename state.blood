@@ -159,7 +159,15 @@ pub fn machine_node_new(pos: BlockCoord, kind: u8, facing: u8, cfg: AaConfig) ->
         prog1: if kind == MK_RECONSTRUCTOR { 100i32 } else { 0i32 },
         prog2: 0i32,
         aux1: 0i32,
-        aux2: 0i32,
+        aux2: if kind == MK_VERTICAL_DIGGER {
+            -100000i32
+        } else if kind == MK_FARMER {
+            let fa: i32 = clamp_i32(cfg.farmer_area, 1i32, 33i32)
+            let fh: i32 = fa / 2i32
+            fh * fa + fh
+        } else {
+            0i32
+        },
         active_color: 0u32,
         tank_a: tank_new(sp.tank_a_cap),
         tank_b: tank_new(sp.tank_b_cap),
@@ -313,6 +321,10 @@ pub struct ClientUiState {
     pub saw_host_open: bool
     /// Client tick when the current screen was opened (guards open race).
     pub opened_tick: u64
+    /// True when pre-charged `ItemEnergy` stacks should be pushed to `actuallyadditions:tab`.
+    pub creative_tab_dirty: bool
+    /// True when `Gpu.set_entity_glow_overrides` currently holds non-empty IDs for this slot.
+    pub glow_active: bool
 }
 
 /// Returns a clean, closed `ClientUiState`.
@@ -336,6 +348,8 @@ pub fn client_ui_new() -> ClientUiState {
         last_click_tick: 0u64,
         saw_host_open: false,
         opened_tick: 0u64,
+        creative_tab_dirty: true,
+        glow_active: false,
     }
 }
 
@@ -358,6 +372,18 @@ pub fn render_scratch_new() -> RenderScratch {
     }
 }
 
+/// Maximum persisted pending in-world item drops awaiting retry after a failed `drop_item_ex`.
+pub const MAX_PENDING_DROPS: u64 = 4096u64
+
+/// Deferred in-world item drop persisted across ticks and saves when `drop_item_ex` transiently fails.
+@derive(Copy, Eq)
+pub struct PendingDrop {
+    /// Target block coordinate for the drop.
+    pub pos: BlockCoord
+    /// Item stack to drop (always non-empty with valid `meta_id`).
+    pub stack: AaStack
+}
+
 /// Top-level boxed runtime state for Actually Additions.
 pub struct LiveState {
     /// Loaded configuration.
@@ -372,6 +398,8 @@ pub struct LiveState {
     pub worms: Vec<WormNode>
     /// Per-player persistent data.
     pub players: Vec<PlayerSave>
+    /// Deferred item drops queued when a committed break or refund `drop_item_ex` transiently fails.
+    pub pending_drops: Vec<PendingDrop>
     /// Active server-side open GUI sessions.
     pub sessions: Vec<OpenSession>
     /// Active transient 3D laser beams.
@@ -402,6 +430,8 @@ pub struct LiveState {
     pub kb_crafter: u64
     /// Cached `actuallyadditions:worm` entity `def_id` (`0xFFFF_FFFF` until resolved).
     pub worm_def_id: u32
+    /// True once `minecraft:provides_banner_patterns` defaults are applied for the active world.
+    pub banner_defaults_applied: bool
     /// True once `on_init` has loaded config and seeded RNG.
     pub initialized: bool
 }
@@ -421,6 +451,7 @@ pub fn live_state_new() -> LiveState {
         links: Vec.new<LaserLink>(),
         worms: Vec.new<WormNode>(),
         players: Vec.new<PlayerSave>(),
+        pending_drops: Vec.new<PendingDrop>(),
         sessions: Vec.new<OpenSession>(),
         beams: Vec.new<ActiveBeam>(),
         flying: Vec.new<FlyingItem>(),
@@ -436,6 +467,7 @@ pub fn live_state_new() -> LiveState {
         save_key: id_h(SAVE_KEY_WORLD_STR),
         kb_crafter: aa_hash(AA_KB_CRAFTER),
         worm_def_id: 0xFFFF_FFFFu32,
+        banner_defaults_applied: false,
         initialized: false,
     }
 }
@@ -789,6 +821,78 @@ pub fn machine_can_extract_slot(kind: u8, slot: u64, cur: AaStack, automation: b
     if kind == MK_PLACER || kind == MK_PHANTOM_PLACER || kind == MK_DROPPER { return false }
     if laser_type_for_kind(kind) != LASER_NONE { return false }
     true
+}
+
+/// Live server-side slot insert check that resolves `DataComponents.COOKING_FUEL` for `MK_COAL_GENERATOR`.
+pub fn machine_can_insert_slot_live(dim: i32, kind: u8, slot: u64, item_hash: u64, meta_id: u32, automation: bool) -> bool needs { marrow.WorldRead } {
+    if item_hash == 0u64 || meta_id == marrow.META_ID_INVALID { return false }
+    if kind == MK_COAL_GENERATOR {
+        if slot != 0u64 { return false }
+        if marrow.WorldRead.item_fuel_info(dim, item_hash, meta_id) is .Some(fi) {
+            return fi.burn_ticks > 0i32
+        }
+        return false
+    }
+    machine_can_insert_slot(kind, slot, item_hash, automation)
+}
+
+/// Live server-side slot extract check that lets automation pull non-fuel remainders (e.g. empty buckets) from `MK_COAL_GENERATOR`.
+pub fn machine_can_extract_slot_live(dim: i32, kind: u8, slot: u64, cur: AaStack, automation: bool) -> bool needs { marrow.WorldRead } {
+    if automation && kind == MK_COAL_GENERATOR {
+        if slot != 0u64 || stack_is_empty(cur) { return false }
+        if marrow.WorldRead.item_fuel_info(dim, cur.item_hash, cur.meta_id) is .Some(fi) {
+            return fi.burn_ticks <= 0i32
+        }
+        return true
+    }
+    machine_can_extract_slot(kind, slot, cur, automation)
+}
+
+/// Inserts up to `st.count` of `st` into `slots[start..end]` respecting `max_stack`. Returns accepted count.
+@budget(max_heap_allocs: 0)
+pub fn insert_into_slot_range(mut slots: [AaStack], start: u64, end: u64, st: AaStack, max_stack: i32, simulate: bool) -> i32 {
+    if stack_is_empty(st) || max_stack <= 0i32 || start >= end || start >= slots.len() { return 0i32 }
+    let lim: u64 = if end > slots.len() { slots.len() } else { end }
+    let rem: i32 = st.count
+    let i: u64 = start
+    while i < lim && rem > 0i32 {
+        let cur: AaStack = slots[i]
+        if stack_same(cur, st) && cur.count < max_stack {
+            let mv: i32 = if rem < max_stack - cur.count { rem } else { max_stack - cur.count }
+            if !simulate { slots[i] = stack_new(st.item_hash, cur.count + mv, st.meta_id) }
+            rem -= mv
+        }
+        i += 1u64
+    }
+    let j: u64 = start
+    while j < lim && rem > 0i32 {
+        if stack_is_empty(slots[j]) {
+            let mv: i32 = if rem < max_stack { rem } else { max_stack }
+            if !simulate { slots[j] = stack_new(st.item_hash, mv, st.meta_id) }
+            rem -= mv
+        }
+        j += 1u64
+    }
+    st.count - rem
+}
+
+/// Appends (or merges) a non-empty stack into `pending_drops` for retry on subsequent server ticks.
+pub fn push_pending_drop(mut pending: Vec<PendingDrop>, pos: BlockCoord, stack: AaStack) {
+    if stack_is_empty(stack) || stack.meta_id == marrow.META_ID_INVALID { return }
+    let i: u64 = 0u64
+    while i < pending.len() {
+        if pending[i].pos == pos && stack_same(pending[i].stack, stack) && pending[i].stack.count < 99i32 {
+            let space: i32 = 99i32 - pending[i].stack.count
+            if stack.count <= space {
+                pending[i].stack.count += stack.count
+                return
+            }
+        }
+        i += 1u64
+    }
+    if pending.len() < MAX_PENDING_DROPS {
+        pending.push(PendingDrop { pos, stack })
+    }
 }
 
 /// Returns the per-slot max stack size cap for machine `kind` (e.g. 1 for Display Stand/Empowerer/Reconstructor/Battery Box).

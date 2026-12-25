@@ -1,0 +1,21 @@
+{
+  "given_item_modifier": [
+    {
+      "type": "minecraft:set_count",
+      "count": {
+        "type": "minecraft:uniform",
+        "min": 15,
+        "max": 20
+      }
+    }
+  ],
+  "gives": {
+    "id": "minecraft:emerald"
+  },
+  "max_uses": 3,
+  "reputation_discount": 0.05,
+  "wants": {
+    "id": "actuallyadditions:empowerer"
+  },
+  "xp": 15
+}

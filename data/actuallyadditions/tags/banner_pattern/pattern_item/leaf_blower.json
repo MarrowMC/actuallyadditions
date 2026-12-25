@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "actuallyadditions:leaf_blo",
-      "required": false
-    }
+    "actuallyadditions:leaf_blo"
   ]
 }

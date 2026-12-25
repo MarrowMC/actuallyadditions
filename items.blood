@@ -4,9 +4,17 @@ namespace actuallyadditions
 // bucket placement/dispensing, Drill AoE mining, AIOT right-click actions,
 // and safe player inventory give/refund helpers.
 
-/// Gives `stack` to `player_id`'s 36 main inventory slots, dropping any overflow in-world (preserving `meta_id`).
-pub fn give_or_drop(player_id: u32, stack: AaStack) needs { marrow.WorldRead, marrow.WorldWrite } {
-    if stack_is_empty(stack) { return }
+/// Floors a finite `f64` coordinate to `i32` (exact for negative world coordinates).
+@budget(max_heap_allocs: 0)
+pub fn floor_i32(v: f64) -> i32 {
+    if !std.f64.is_finite(v) { return 0i32 }
+    let t: i32 = v.to_i32()
+    if v < t.to_f64() { t - 1i32 } else { t }
+}
+
+/// Inserts `stack` into `player_id`'s 36 main inventory slots without dropping overflow. Returns remaining count.
+pub fn give_to_player_only(player_id: u32, stack: AaStack) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if stack_is_empty(stack) || stack.meta_id == marrow.META_ID_INVALID { return 0i32 }
     let ms: i32 = item_max_stack(stack.item_hash, stack.meta_id)
     let rem: i32 = stack.count
     let s: u16 = 0u16
@@ -31,14 +39,71 @@ pub fn give_or_drop(player_id: u32, stack: AaStack) needs { marrow.WorldRead, ma
         }
         s2 += 1u16
     }
+    rem
+}
+
+/// Gives `stack` to `player_id`'s 36 main slots, dropping any overflow in-world. Returns count still undelivered on fault.
+pub fn give_or_drop_ret(player_id: u32, stack: AaStack) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if stack_is_empty(stack) || stack.meta_id == marrow.META_ID_INVALID { return 0i32 }
+    let rem: i32 = give_to_player_only(player_id, stack)
     if rem > 0i32 {
         let dim: i32 = marrow.WorldRead.player_dim(player_id)
         let pp: marrow.Vec3d = marrow.WorldRead.player_pos(player_id)
-        let _: bool = marrow.WorldWrite.drop_item_ex(
+        if marrow.WorldWrite.drop_item_ex(
             dim, marrow.Vec3d { x: pp.x, y: pp.y + 0.5, z: pp.z },
             marrow.Vec3d { x: 0.0, y: 0.1, z: 0.0 },
             make_stack_handle(stack.item_hash, rem.to_u32(), stack.meta_id), 0i32,
-        )
+        ) {
+            return 0i32
+        }
+    }
+    rem
+}
+
+/// Gives `stack` to `player_id`'s 36 main inventory slots, dropping any overflow in-world (preserving `meta_id`).
+pub fn give_or_drop(player_id: u32, stack: AaStack) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let _ = give_or_drop_ret(player_id, stack)
+}
+
+/// Drops `stack` at `pos`, queueing it into `st.pending_drops` for retry if `drop_item_ex` fails.
+pub fn drop_or_queue(mut st: LiveState, pos: BlockCoord, stack: AaStack, pickup_delay: i32) needs { marrow.WorldWrite } {
+    if stack_is_empty(stack) || stack.meta_id == marrow.META_ID_INVALID { return }
+    let dp: marrow.Vec3d = marrow.Vec3d { x: pos.x.to_f64() + 0.5, y: pos.y.to_f64() + 0.5, z: pos.z.to_f64() + 0.5 }
+    if !marrow.WorldWrite.drop_item_ex(pos.dim, dp, marrow.Vec3d { x: 0.0, y: 0.1, z: 0.0 }, stack_to_handle(stack), pickup_delay) {
+        push_pending_drop(mut st.pending_drops, pos, stack)
+        st.dirty = true
+    }
+}
+
+/// Gives `stack` to `player_id`, drops overflow, and queues any faulted remainder in `st.pending_drops`.
+pub fn give_or_drop_or_queue(mut st: LiveState, player_id: u32, stack: AaStack) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let rem: i32 = give_or_drop_ret(player_id, stack)
+    if rem > 0i32 {
+        let dim: i32 = marrow.WorldRead.player_dim(player_id)
+        let pp: marrow.Vec3d = marrow.WorldRead.player_pos(player_id)
+        let bc: BlockCoord = BlockCoord { dim, x: floor_i32(pp.x), y: floor_i32(pp.y), z: floor_i32(pp.z) }
+        push_pending_drop(mut st.pending_drops, bc, stack_new(stack.item_hash, rem, stack.meta_id))
+        st.dirty = true
+    }
+}
+
+/// Retries up to 64 persisted `pending_drops` per server tick without losing items on repeated faults.
+pub fn flush_pending_drops(mut st: LiveState) needs { marrow.WorldWrite } {
+    if st.pending_drops.is_empty() { return }
+    let i: u64 = 0u64
+    let tried: u64 = 0u64
+    while i < st.pending_drops.len() && tried < 64u64 {
+        tried += 1u64
+        let pd: PendingDrop = st.pending_drops[i]
+        let dp: marrow.Vec3d = marrow.Vec3d { x: pd.pos.x.to_f64() + 0.5, y: pd.pos.y.to_f64() + 0.5, z: pd.pos.z.to_f64() + 0.5 }
+        if marrow.WorldWrite.drop_item_ex(pd.pos.dim, dp, marrow.Vec3d { x: 0.0, y: 0.1, z: 0.0 }, stack_to_handle(pd.stack), 10i32) {
+            let last: u64 = st.pending_drops.len() - 1u64
+            if i < last { st.pending_drops[i] = st.pending_drops[last] }
+            let _ = try st.pending_drops.pop()
+            st.dirty = true
+        } else {
+            i += 1u64
+        }
     }
 }
 
@@ -90,19 +155,19 @@ pub fn try_bucket_on_machine(mut st: LiveState, idx: u64, player_id: u32, slot: 
         if use_can != BUCKET_MB { return false }
         let filled: u64 = bucket_for_fluid(use_fh)
         if filled == 0u64 { return false }
+        if !creative {
+            if held.count == 1i32 {
+                if !marrow.WorldWrite.set_player_slot(player_id, slot, make_stack_handle(filled, 1u32, 0u32)) { return false }
+            } else {
+                if !marrow.WorldWrite.set_player_slot(player_id, slot, make_stack_handle(empty_b, (held.count - 1i32).to_u32(), held.meta_id)) { return false }
+                give_or_drop_or_queue(mut st, player_id, stack_new(filled, 1i32, 0u32))
+            }
+        }
         if from_a {
             let _ = tank_drain(mut st.machines[idx].tank_a, use_fh, BUCKET_MB, false)
             st.dirty = true
         } else {
             let _ = aa_fluid_extract(mut st, idx, use_fh, BUCKET_MB, false, pos)
-        }
-        if !creative {
-            if held.count == 1i32 {
-                let _: bool = marrow.WorldWrite.set_player_slot(player_id, slot, make_stack_handle(filled, 1u32, 0u32))
-            } else {
-                let _: bool = marrow.WorldWrite.set_player_slot(player_id, slot, make_stack_handle(empty_b, (held.count - 1i32).to_u32(), held.meta_id))
-                give_or_drop(player_id, stack_new(filled, 1i32, 0u32))
-            }
         }
         marrow.WorldWrite.play_sound(id_h("minecraft:item.bucket.fill"), 0u64, pos.dim, marrow.Vec3d { x: pos.x.to_f64() + 0.5, y: pos.y.to_f64() + 0.5, z: pos.z.to_f64() + 0.5 }, 1.0f32, 1.0f32, 0u16)
         return true
@@ -110,10 +175,10 @@ pub fn try_bucket_on_machine(mut st: LiveState, idx: u64, player_id: u32, slot: 
     let fh: u64 = fluid_for_bucket(held.item_hash)
     if fh == 0u64 { return false }
     if aa_fluid_insert(mut st, idx, fh, BUCKET_MB, true, pos) != BUCKET_MB { return false }
-    let _ = aa_fluid_insert(mut st, idx, fh, BUCKET_MB, false, pos)
     if !creative {
-        let _: bool = marrow.WorldWrite.set_player_slot(player_id, slot, make_stack_handle(empty_b, 1u32, 0u32))
+        if !marrow.WorldWrite.set_player_slot(player_id, slot, make_stack_handle(empty_b, 1u32, 0u32)) { return false }
     }
+    let _ = aa_fluid_insert(mut st, idx, fh, BUCKET_MB, false, pos)
     marrow.WorldWrite.play_sound(id_h("minecraft:item.bucket.empty"), 0u64, pos.dim, marrow.Vec3d { x: pos.x.to_f64() + 0.5, y: pos.y.to_f64() + 0.5, z: pos.z.to_f64() + 0.5 }, 1.0f32, 1.0f32, 0u16)
     true
 }
@@ -441,18 +506,29 @@ pub fn handle_drill_break(mut st: LiveState, pid: u32, pos: BlockCoord, face: u8
     }
 }
 
-/// Places an AA oil bucket or `water_bowl` fluid source at `tgt`.
+/// Places an AA oil bucket or `water_bowl` fluid source at `tgt`, honoring `WATER_EVAPORATES` and waterlogging.
 pub fn place_fluid_item(pid: u32, slot: u16, fluid_hash: u64, empty_item: u64, tgt: BlockCoord, creative: bool) -> bool needs { marrow.WorldRead, marrow.WorldWrite } {
+    if fluid_hash == 0u64 { return false }
     if !marrow.WorldRead.player_may_interact(pid, tgt.dim, tgt.x, tgt.y, tgt.z) { return false }
-    let sid: u32 = marrow.WorldRead.get_block(tgt.dim, tgt.x, tgt.y, tgt.z)
-    if !is_replaceable_state(sid) { return false }
-    let bname: str = fluid_block_name(fluid_hash)
-    if bname.is_empty() { return false }
-    let .Some(fsid) = marrow.WorldRead.block_state_id(bname) else { return false }
-    marrow.WorldWrite.set_block(tgt.dim, tgt.x, tgt.y, tgt.z, fsid)
-    marrow.WorldWrite.play_sound(id_h("minecraft:item.bucket.empty"), 0u64, tgt.dim, marrow.Vec3d { x: tgt.x.to_f64() + 0.5, y: tgt.y.to_f64() + 0.5, z: tgt.z.to_f64() + 0.5 }, 1.0f32, 1.0f32, 0u16)
+    let sim_rc: u8 = marrow.WorldWrite.fluid_place_block(tgt.dim, tgt.x, tgt.y, tgt.z, fluid_hash, marrow.FLUID_PLACE_SIMULATE)
+    if sim_rc == marrow.FLUID_PLACE_FAILED { return false }
+    let prev: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, slot))
     if !creative {
-        let _: bool = marrow.WorldWrite.set_player_slot(pid, slot, make_stack_handle(empty_item, 1u32, 0u32))
+        if !marrow.WorldWrite.set_player_slot(pid, slot, make_stack_handle(empty_item, 1u32, 0u32)) { return false }
+    }
+    let rc: u8 = marrow.WorldWrite.fluid_place_block(tgt.dim, tgt.x, tgt.y, tgt.z, fluid_hash, 0u32)
+    if rc == marrow.FLUID_PLACE_FAILED {
+        if !creative && !stack_is_empty(prev) {
+            let _: bool = marrow.WorldWrite.set_player_slot(pid, slot, stack_to_handle(prev))
+        }
+        return false
+    }
+    let wp: marrow.Vec3d = marrow.Vec3d { x: tgt.x.to_f64() + 0.5, y: tgt.y.to_f64() + 0.5, z: tgt.z.to_f64() + 0.5 }
+    if rc == marrow.FLUID_PLACE_EVAPORATED {
+        marrow.WorldWrite.play_sound(id_h("minecraft:block.fire.extinguish"), 0u64, tgt.dim, wp, 0.5f32, 2.6f32, 0u16)
+        let _: bool = marrow.WorldWrite.spawn_particle(tgt.dim, id_h("minecraft:large_smoke"), wp, marrow.Vec3d { x: 0.25, y: 0.25, z: 0.25 }, 0.0f32, 8u32, 0u64, 0u32)
+    } else {
+        marrow.WorldWrite.play_sound(id_h("minecraft:item.bucket.empty"), 0u64, tgt.dim, wp, 1.0f32, 1.0f32, 0u16)
     }
     true
 }
@@ -498,7 +574,7 @@ pub fn tick_players(mut st: LiveState) needs { marrow.Core, marrow.WorldRead, ma
                         }
                     }
                 }
-                // Ring of Magnetizing (active when IDF_ENABLED is clear, matching upstream; pickup-delay check awaits GAP-ART-08).
+                // Ring of Magnetizing (active when IDF_ENABLED is clear, matching upstream; skips items with pickup delay).
                 if cur.item_hash == aa_hash("ring_of_magnetizing") && !creative && !sneak && (tick % 4u64) == 0u64 {
                     let md: AaItemData = read_item_data(cur.meta_id)
                     if (md.flags & IDF_ENABLED) == 0u16 && md.energy >= 50i32 {
@@ -511,14 +587,27 @@ pub fn tick_players(mut st: LiveState) needs { marrow.Core, marrow.WorldRead, ma
                         }
                     }
                 }
+                // Ring of Growth (main-hand, not sneaking, 45 random ticks every 30t in 7x7x7, 300 CF/tick).
+                if cur.item_hash == aa_hash("ring_of_growth") && s == sel && !sneak && (tick % 30u64) == 0u64 {
+                    let gd: AaItemData = read_item_data(cur.meta_id)
+                    if gd.energy >= 300i32 {
+                        let spent: i32 = run_growth_ring(mut st.rng, dim, pp, gd.energy, creative)
+                        if spent > 0i32 {
+                            gd.energy = clamp_i32(gd.energy - spent, 0i32, 1000000i32)
+                            if write_item_data(cur.meta_id, gd, 1000000i32, true) is .Some(nmid) {
+                                let _: bool = marrow.WorldWrite.set_player_slot(pid, s, make_stack_handle(cur.item_hash, 1u32, nmid))
+                            }
+                        }
+                    }
+                }
                 // Water Bowl spill when walking without sneaking.
                 if cur.item_hash == aa_hash("water_bowl") && st.cfg.water_bowl_loss && (tick % 10u64) == 0u64 && rng_bound(mut st.rng, 2u32) == 0u32 {
                     let wd: AaItemData = read_item_data(cur.meta_id)
-                    let ix: i32 = pp.x.to_i32()
-                    let iy: i32 = pp.y.to_i32()
+                    let ix: i32 = floor_i32(pp.x)
+                    let iy: i32 = floor_i32(pp.y)
                     if (wd.last_x != 0i32 && wd.last_x != ix) || (wd.last_y != 0i32 && wd.last_y != iy) {
                         if !sneak {
-                            let tgt: BlockCoord = BlockCoord { dim, x: ix, y: iy, z: pp.z.to_i32() }
+                            let tgt: BlockCoord = BlockCoord { dim, x: ix, y: iy, z: floor_i32(pp.z) }
                             if place_fluid_item(pid, s, id_h("minecraft:water"), id_h("minecraft:bowl"), tgt, creative) {
                                 s += 1u16
                                 continue
@@ -658,6 +747,10 @@ priv fn run_magnet_pull(pid: u32, dim: i32, pp: marrow.Vec3d, energy: i32) -> i3
         let eid: ai.EntityId = ebuf[i]
         if marrow.WorldRead.entity_get(eid) is .Some(ei) {
             if ei.type_hash == item_type && (ei.flags & marrow.ENTITY_FLAG_DEAD) == 0u32 {
+                let delayed: bool = if marrow.WorldRead.entity_details(eid) is .Some(ed) {
+                    (ed.flags & marrow.ED_FLAG_PICKUP_DELAY) != 0u32
+                } else { false }
+                if delayed { i += 1u64; continue }
                 let sh: AaStack = stack_from_handle(marrow.WorldRead.entity_item(eid, 0u8))
                 let cost: i32 = 50i32 * sh.count
                 if !stack_is_empty(sh) && rem >= cost {
@@ -675,6 +768,52 @@ priv fn run_magnet_pull(pid: u32, dim: i32, pp: marrow.Vec3d, energy: i32) -> i3
             }
         }
         i += 1u64
+    }
+    energy - rem
+}
+
+/// Applies up to 45 `random_tick_block` pulses to bonemealable non-grass blocks in a 7x7x7 cube around `pp`.
+pub fn run_growth_ring(mut rng: u64, dim: i32, pp: marrow.Vec3d, energy: i32, creative: bool) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    let bx: i32 = floor_i32(pp.x)
+    let by: i32 = floor_i32(pp.y)
+    let bz: i32 = floor_i32(pp.z)
+    let grass_h: u64 = id_h("minecraft:grass_block")
+    let cands: Vec<BlockCoord> = Vec.new<BlockCoord>()
+    let dx: i32 = -3i32
+    while dx <= 3i32 {
+        let dz: i32 = -3i32
+        while dz <= 3i32 {
+            let dy: i32 = -3i32
+            while dy <= 3i32 {
+                let sid: u32 = marrow.WorldRead.get_block(dim, bx + dx, by + dy, bz + dz)
+                if sid != 0u32 && sid != marrow.BLOCK_UNLOADED {
+                    if marrow.WorldRead.block_meta(sid) is .Some(bm) {
+                        if (bm.flags & marrow.BLOCK_META_BONEMEALABLE) != 0u8 && bm.block_hash != grass_h {
+                            cands.push(BlockCoord { dim, x: bx + dx, y: by + dy, z: bz + dz })
+                        }
+                    }
+                }
+                dy += 1i32
+            }
+            dz += 1i32
+        }
+        dx += 1i32
+    }
+    if cands.is_empty() { return 0i32 }
+    let rem: i32 = energy
+    let i: u32 = 0u32
+    while i < 45u32 && rem >= 300i32 {
+        let pick: u64 = rng_bound(mut rng, cands.len().to_u32()).to_u64()
+        let bp: BlockCoord = cands[pick]
+        let before: u32 = marrow.WorldRead.get_block(dim, bp.x, bp.y, bp.z)
+        if marrow.WorldWrite.random_tick_block(dim, bp.x, bp.y, bp.z) {
+            let after: u32 = marrow.WorldRead.get_block(dim, bp.x, bp.y, bp.z)
+            if after != before && after != marrow.BLOCK_UNLOADED {
+                let _: bool = marrow.WorldWrite.level_event(dim, 2005u32, bp.x, bp.y, bp.z, 0u32)
+            }
+            if !creative { rem -= 300i32 }
+        }
+        i += 1u32
     }
     energy - rem
 }

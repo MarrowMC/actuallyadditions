@@ -1,7 +1,7 @@
 {
   "version": 1,
   "id": "01_full_gameplay_720p",
-  "title": "Actually Additions: Working-Slice Gameplay, 3D Beams, Fluids, GUIs, Audio & Reload (1280x720)",
+  "title": "Actually Additions: Core Gameplay, 3D Beams, Fluids, GUIs, Audio & Reload (1280x720)",
   "description": "Verifies 4 TBL_FLUID oils + in-world seed infusion, crystals, 16 colored lamps + lamp_controller, 4 crops + greenhouse glass + worm, oil generator, laser relay 3D beam, atomic reconstructor laser + audio, crusher GUI + audio, empowerer + 4 display stands + battery box 3D items, XP solidifier, traveler's sack, config screen, pause HUD suppression, and save/quit/relaunch persistence.",
   "mods": [
     "actuallyadditions"
@@ -3895,7 +3895,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 6
+        "ticks": 4
       }
     },
     {
@@ -3911,7 +3911,7 @@
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 4
+        "ticks": 3
       }
     },
     {
@@ -3925,10 +3925,17 @@
       "phase": "cfg"
     },
     {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": "com.marrow.mc264.MarrowScreen",
+      "timeout_ms": 8000,
+      "poll_ms": 50
+    },
+    {
       "method": "POST",
       "path": "/wait",
       "body": {
-        "frames": 20
+        "frames": 6
       }
     },
     {

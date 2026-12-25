@@ -1027,5 +1027,13 @@
   "actuallyadditions.configuration.generateRice": "Generate Rice",
   "key.category.actuallyadditions.main": "Actually Additions",
   "key.actuallyadditions.crafting_stick_open": "Open Crafter on a Stick",
-  "itemGroup.actuallyadditions.tab": "Actually Additions"
+  "itemGroup.actuallyadditions.tab": "Actually Additions",
+  "block.minecraft.banner.actuallyadditions.book.light_gray": "Light Gray Actually Additions Manual Pattern",
+  "block.minecraft.banner.actuallyadditions.book.light_blue": "Light Blue Actually Additions Manual Pattern",
+  "block.minecraft.banner.actuallyadditions.phan_con.light_gray": "Light Gray Phantom Connector Pattern",
+  "block.minecraft.banner.actuallyadditions.phan_con.light_blue": "Light Blue Phantom Connector Pattern",
+  "block.minecraft.banner.actuallyadditions.leaf_blo.light_gray": "Light Gray Leaf Blower Pattern",
+  "block.minecraft.banner.actuallyadditions.leaf_blo.light_blue": "Light Blue Leaf Blower Pattern",
+  "block.minecraft.banner.actuallyadditions.drill.light_gray": "Light Gray Drill Pattern",
+  "block.minecraft.banner.actuallyadditions.drill.light_blue": "Light Blue Drill Pattern"
 }

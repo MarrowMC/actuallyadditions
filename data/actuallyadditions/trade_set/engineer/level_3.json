@@ -1,0 +1,8 @@
+{
+  "amount": 2,
+  "random_sequence": "actuallyadditions:trade_set/engineer/level_3",
+  "trades": [
+    "actuallyadditions:engineer/3/tiny_torch_emerald",
+    "actuallyadditions:engineer/3/emerald_wood_casing"
+  ]
+}

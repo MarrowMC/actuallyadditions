@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "actuallyadditions:phan_con",
-      "required": false
-    }
+    "actuallyadditions:phan_con"
   ]
 }

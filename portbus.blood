@@ -519,7 +519,7 @@ pub fn world_item_insert(mut st: LiveState, pos: BlockCoord, face: u8, stack: Aa
 
 /// Inserts `stack` into the AA machine at `idx` (automation rules, including Phantom Itemface, Player Interface, and Item Interface).
 pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStack, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
-    if stack_is_empty(stack) || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    if stack_is_empty(stack) || stack.meta_id == marrow.META_ID_INVALID || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
     let kind: u8 = st.machines[idx].kind
     if kind == MK_PHANTOM_ITEMFACE {
         let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
@@ -538,10 +538,9 @@ pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStac
             let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s))
             if stack_same(cur, stack) && cur.count < ms {
                 let mv: i32 = if rem < ms - cur.count { rem } else { ms - cur.count }
-                if !simulate {
-                    let _: bool = marrow.WorldWrite.set_player_slot(pid, s, make_stack_handle(stack.item_hash, (cur.count + mv).to_u32(), stack.meta_id))
+                if simulate || marrow.WorldWrite.set_player_slot(pid, s, make_stack_handle(stack.item_hash, (cur.count + mv).to_u32(), stack.meta_id)) {
+                    rem -= mv
                 }
-                rem -= mv
             }
             s += 1u16
         }
@@ -550,10 +549,9 @@ pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStac
             let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s2))
             if stack_is_empty(cur) {
                 let mv: i32 = if rem < ms { rem } else { ms }
-                if !simulate {
-                    let _: bool = marrow.WorldWrite.set_player_slot(pid, s2, make_stack_handle(stack.item_hash, mv.to_u32(), stack.meta_id))
+                if simulate || marrow.WorldWrite.set_player_slot(pid, s2, make_stack_handle(stack.item_hash, mv.to_u32(), stack.meta_id)) {
+                    rem -= mv
                 }
-                rem -= mv
             }
             s2 += 1u16
         }
@@ -568,7 +566,7 @@ pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStac
     let imax: i32 = item_max_stack(stack.item_hash, stack.meta_id)
     if slot_hint != marrow.PORT_IO_SLOT_ANY {
         let si: u64 = slot_hint.to_u64()
-        if si >= n || !machine_can_insert_slot(kind, si, stack.item_hash, true) { return 0i32 }
+        if si >= n || !machine_can_insert_slot_live(st.machines[idx].pos.dim, kind, si, stack.item_hash, stack.meta_id, true) { return 0i32 }
         let cap: i32 = machine_slot_cap(kind, si, imax)
         let cur: AaStack = st.machines[idx].slots[si]
         if stack_is_empty(cur) {
@@ -592,7 +590,7 @@ pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStac
     let rem: i32 = stack.count
     let i: u64 = 0u64
     while i < n && rem > 0i32 {
-        if machine_can_insert_slot(kind, i, stack.item_hash, true) {
+        if machine_can_insert_slot_live(st.machines[idx].pos.dim, kind, i, stack.item_hash, stack.meta_id, true) {
             let cap: i32 = machine_slot_cap(kind, i, imax)
             let cur: AaStack = st.machines[idx].slots[i]
             if stack_same(cur, stack) && cur.count < cap {
@@ -608,7 +606,7 @@ pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStac
     }
     let j: u64 = 0u64
     while j < n && rem > 0i32 {
-        if machine_can_insert_slot(kind, j, stack.item_hash, true) && stack_is_empty(st.machines[idx].slots[j]) {
+        if machine_can_insert_slot_live(st.machines[idx].pos.dim, kind, j, stack.item_hash, stack.meta_id, true) && stack_is_empty(st.machines[idx].slots[j]) {
             let cap: i32 = machine_slot_cap(kind, j, imax)
             let mv: i32 = if rem < cap { rem } else { cap }
             if !simulate {
@@ -706,7 +704,7 @@ priv fn item_interface_insert(mut st: LiveState, iface_idx: u64, stack: AaStack,
 
 /// Extracts up to `max_count` of `(want_hash, want_meta)` from the AA machine at `idx`.
 pub fn aa_item_extract(mut st: LiveState, idx: u64, slot_hint: u32, want_hash: u64, want_meta: u32, max_count: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
-    if max_count <= 0i32 || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    if max_count <= 0i32 || (want_hash != 0u64 && want_meta == marrow.META_ID_INVALID) || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
     let kind: u8 = st.machines[idx].kind
     if kind == MK_PHANTOM_ITEMFACE {
         let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
@@ -740,10 +738,9 @@ pub fn aa_item_extract(mut st: LiveState, idx: u64, slot_hint: u32, want_hash: u
             let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s))
             if !stack_is_empty(cur) && (want_hash == 0u64 || (cur.item_hash == want_hash && cur.meta_id == want_meta)) {
                 let take: i32 = if rem < cur.count { rem } else { cur.count }
-                if !simulate {
-                    let _: bool = marrow.WorldWrite.set_player_slot(pid, s, stack_to_handle(stack_new(cur.item_hash, cur.count - take, cur.meta_id)))
+                if simulate || marrow.WorldWrite.set_player_slot(pid, s, stack_to_handle(stack_new(cur.item_hash, cur.count - take, cur.meta_id))) {
+                    rem -= take
                 }
-                rem -= take
             }
             s += 1u16
         }
@@ -753,11 +750,15 @@ pub fn aa_item_extract(mut st: LiveState, idx: u64, slot_hint: u32, want_hash: u
     let rem: i32 = max_count
     let start: u64 = if slot_hint != marrow.PORT_IO_SLOT_ANY { slot_hint.to_u64() } else { 0u64 }
     let end: u64 = if slot_hint != marrow.PORT_IO_SLOT_ANY { start + 1u64 } else { n }
+    let mdim: i32 = st.machines[idx].pos.dim
+    let pin_h: u64 = want_hash
+    let pin_m: u32 = want_meta
     let i: u64 = start
     while i < end && i < n && rem > 0i32 {
         let cur: AaStack = st.machines[idx].slots[i]
-        if !stack_is_empty(cur) && machine_can_extract_slot(kind, i, cur, true) {
-            if want_hash == 0u64 || (cur.item_hash == want_hash && cur.meta_id == want_meta) {
+        if !stack_is_empty(cur) && machine_can_extract_slot_live(mdim, kind, i, cur, true) {
+            if pin_h == 0u64 || (cur.item_hash == pin_h && cur.meta_id == pin_m) {
+                if pin_h == 0u64 { pin_h = cur.item_hash; pin_m = cur.meta_id }
                 let take: i32 = if rem < cur.count { rem } else { cur.count }
                 if !simulate {
                     st.machines[idx].slots[i] = stack_new(cur.item_hash, cur.count - take, cur.meta_id)
@@ -888,8 +889,16 @@ pub fn handle_port_io(mut st: LiveState, req: marrow.PortIoRequest) needs { marr
             reply_machine_item_slots(st.machines[idx], req.slot_start)
             return
         }
+        if req.meta_id == marrow.META_ID_INVALID {
+            let _: bool = marrow.port_io_reply_amount(0i64)
+            return
+        }
         let lim: i32 = if req.amount <= 0i64 { 0i32 } else if req.amount > 99i64 { 99i32 } else { req.amount.to_i32() }
         if req.op == marrow.PORT_IO_OP_INSERT {
+            if req.resource_hash == 0u64 {
+                let _: bool = marrow.port_io_reply_amount(0i64)
+                return
+            }
             let got: i32 = aa_item_insert(mut st, idx, req.slot_start, stack_new(req.resource_hash, lim, req.meta_id), req.simulate, from_pos)
             let _: bool = marrow.port_io_reply_amount(got.to_i64())
             return

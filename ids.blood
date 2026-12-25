@@ -1040,8 +1040,57 @@ pub fn crop_path_for_seed(ih: u64) -> str {
     ""
 }
 
-/// Returns burn time in ticks for Actually Additions fuels and core vanilla solid fuels.
-/// Arbitrary modded/datapack `DataComponents.COOKING_FUEL` lookup awaits `GAP-AA-04`.
+/// Number of `ItemEnergy` items registered in `actuallyadditions:tab` (16 drills, 5 batteries, 2 rings, staff, filler).
+pub const ENERGY_ITEM_COUNT: u64 = 25u64
+
+/// Returns the item path for the `idx`-th `ItemEnergy` item (`0..ENERGY_ITEM_COUNT`), or `""`.
+@budget(max_heap_allocs: 0)
+pub fn energy_item_path(idx: u64) -> str {
+    if idx == 0u64 { return "drill_light_blue" }
+    if idx == 1u64 { return "drill_black" }
+    if idx == 2u64 { return "drill_blue" }
+    if idx == 3u64 { return "drill_brown" }
+    if idx == 4u64 { return "drill_cyan" }
+    if idx == 5u64 { return "drill_gray" }
+    if idx == 6u64 { return "drill_green" }
+    if idx == 7u64 { return "drill_light_gray" }
+    if idx == 8u64 { return "drill_lime" }
+    if idx == 9u64 { return "drill_magenta" }
+    if idx == 10u64 { return "drill_orange" }
+    if idx == 11u64 { return "drill_pink" }
+    if idx == 12u64 { return "drill_purple" }
+    if idx == 13u64 { return "drill_red" }
+    if idx == 14u64 { return "drill_white" }
+    if idx == 15u64 { return "drill_yellow" }
+    if idx == 16u64 { return "single_battery" }
+    if idx == 17u64 { return "double_battery" }
+    if idx == 18u64 { return "triple_battery" }
+    if idx == 19u64 { return "quadruple_battery" }
+    if idx == 20u64 { return "quintuple_battery" }
+    if idx == 21u64 { return "ring_of_magnetizing" }
+    if idx == 22u64 { return "ring_of_growth" }
+    if idx == 23u64 { return "teleport_staff" }
+    if idx == 24u64 { return "handheld_filler" }
+    ""
+}
+
+/// Returns `true` when `ih` is a seed/plantable item routed to the Farmer's input slots (`0..6`).
+@budget(max_heap_allocs: 0)
+pub fn is_farmer_seed(ih: u64) -> bool {
+    if !crop_path_for_seed(ih).is_empty() { return true }
+    ih == id_h("minecraft:wheat_seeds")
+        || ih == id_h("minecraft:carrot")
+        || ih == id_h("minecraft:potato")
+        || ih == id_h("minecraft:beetroot_seeds")
+        || ih == id_h("minecraft:nether_wart")
+        || ih == id_h("minecraft:melon_seeds")
+        || ih == id_h("minecraft:pumpkin_seeds")
+        || ih == id_h("minecraft:sugar_cane")
+        || ih == id_h("minecraft:cactus")
+}
+
+/// Pure fallback burn-time table for unit checks without `WorldRead`.
+/// Live server Coal Generator queries `WorldRead.item_fuel_info` for full `DataComponents.COOKING_FUEL` parity.
 @budget(max_heap_allocs: 0)
 pub fn known_fuel_burn_ticks(ih: u64) -> i32 {
     if ih == aa_hash("tiny_coal") || ih == aa_hash("tiny_charcoal") { return 200i32 }
