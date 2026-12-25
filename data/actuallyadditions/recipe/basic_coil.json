@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "actuallyadditions:black_quartz",
+    "R": "actuallyadditions:restonia_crystal"
+  },
+  "pattern": [
+    " R ",
+    "RIR",
+    " R "
+  ],
+  "result": {
+    "id": "actuallyadditions:basic_coil"
+  }
+}

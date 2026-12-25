@@ -1,0 +1,172 @@
+namespace actuallyadditions
+
+// `.CraftEval` (`marrow:custom_crafting`) evaluator for:
+// - 4 `copy_nbt` shaped battery upgrades (`double`, `triple`, `quadruple`, `quintuple`)
+// - 16 `copy_nbt_shapeless` drill coloring recipes (`drill_coloring/dye_drill_<color>`)
+// - 1 `lens_of_the_killer` (diamond sword + lens of certain death + Sharpness V book)
+// - 4 `tinyCoal` config-gated recipes (`coal_to_tiny`, `charcoal_to_tiny`, `tiny_to_coal`, `tiny_to_charcoal`)
+
+@budget(max_heap_allocs: 0)
+priv fn cell_eq(slots: [marrow.StackHandle], idx: u64, want: u64) -> bool {
+    let sh: marrow.StackHandle = slots[idx]
+    if want == 0u64 { return marrow.stack_handle_is_empty(sh) }
+    !marrow.stack_handle_is_empty(sh) && sh.key.bits == want
+}
+
+@budget(max_heap_allocs: 0)
+priv fn match_battery_upgrade(ci: marrow.CraftInput, prev_bat: u64, crystal: u64, dst_bat: u64) -> Option<marrow.StackHandle> {
+    if ci.width != 3u8 || ci.height != 3u8 || ci.slots.len() != 9u64 { return .None }
+    let coil: u64 = aa_hash("advanced_coil")
+    let sl: [marrow.StackHandle] = ci.slots.view_of()
+    // Pattern: [" R ", "ICI", "III"]
+    if !cell_eq(sl, 0u64, 0u64) || !cell_eq(sl, 1u64, prev_bat) || !cell_eq(sl, 2u64, 0u64) { return .None }
+    if !cell_eq(sl, 3u64, crystal) || !cell_eq(sl, 4u64, coil) || !cell_eq(sl, 5u64, crystal) { return .None }
+    if !cell_eq(sl, 6u64, crystal) || !cell_eq(sl, 7u64, crystal) || !cell_eq(sl, 8u64, crystal) { return .None }
+    let mid: u32 = (sl[1u64].aux_val & 0xFFFF_FFFFu64).to_u32()
+    if mid == marrow.META_ID_INVALID { return .None }
+    .Some(make_stack_handle(dst_bat, 1u32, mid))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn match_ring_8(ci: marrow.CraftInput, item: u64, out_item: u64) -> Option<marrow.StackHandle> {
+    if ci.width != 3u8 || ci.height != 3u8 || ci.slots.len() != 9u64 { return .None }
+    let sl: [marrow.StackHandle] = ci.slots.view_of()
+    let i: u64 = 0u64
+    while i < 9u64 {
+        let want: u64 = if i == 4u64 { 0u64 } else { item }
+        if !cell_eq(sl, i, want) { return .None }
+        i += 1u64
+    }
+    .Some(make_stack_handle(out_item, 1u32, 0u32))
+}
+
+@budget(max_heap_allocs: 0)
+priv fn match_single(ci: marrow.CraftInput, item: u64, out_item: u64, out_count: u32) -> Option<marrow.StackHandle> {
+    let found: u32 = 0u32
+    let i: u64 = 0u64
+    while i < ci.slots.len() {
+        let sh: marrow.StackHandle = ci.slots[i]
+        if !marrow.stack_handle_is_empty(sh) {
+            if sh.key.bits != item { return .None }
+            found += 1u32
+        }
+        i += 1u64
+    }
+    if found == 1u32 { .Some(make_stack_handle(out_item, out_count, 0u32)) } else { .None }
+}
+
+priv fn match_drill_dye(ci: marrow.CraftInput, dye_tag: str, vanilla_dye: str, out_drill: str) -> Option<marrow.StackHandle> needs { marrow.Data } {
+    let drill_mid: u32 = 0u32
+    let has_drill: bool = false
+    let has_dye: bool = false
+    let tag_h: u64 = id_h(dye_tag)
+    let van_h: u64 = id_h(vanilla_dye)
+    let i: u64 = 0u64
+    while i < ci.slots.len() {
+        let sh: marrow.StackHandle = ci.slots[i]
+        if !marrow.stack_handle_is_empty(sh) {
+            let ih: u64 = sh.key.bits
+            if !has_drill && is_drill_item(ih) {
+                has_drill = true
+                drill_mid = (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+            } else if !has_dye && (ih == van_h || marrow.Data.tag_has(tag_h, resource.ResourceKey { bits: ih })) {
+                has_dye = true
+            } else {
+                return .None
+            }
+        }
+        i += 1u64
+    }
+    if has_drill && has_dye && drill_mid != marrow.META_ID_INVALID {
+        return .Some(make_stack_handle(aa_hash(out_drill), 1u32, drill_mid))
+    }
+    .None
+}
+
+priv fn match_lens_killer(ci: marrow.CraftInput) -> Option<marrow.StackHandle> needs { marrow.WorldRead } {
+    let has_sword: bool = false
+    let has_lens: bool = false
+    let has_book: bool = false
+    let sharp_h: u64 = id_h("minecraft:sharpness")
+    let i: u64 = 0u64
+    while i < ci.slots.len() {
+        let sh: marrow.StackHandle = ci.slots[i]
+        if !marrow.stack_handle_is_empty(sh) {
+            let ih: u64 = sh.key.bits
+            if !has_sword && ih == id_h("minecraft:diamond_sword") {
+                has_sword = true
+            } else if !has_lens && ih == aa_hash("lens_of_certain_death") {
+                has_lens = true
+            } else if !has_book && ih == id_h("minecraft:enchanted_book") {
+                let mid: u32 = (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+                let eb: [marrow.ItemEnchantment; 16] = [marrow.ItemEnchantment { hash: 0u64, level: 0u32 }; 16]
+                let n: u32 = marrow.WorldRead.item_enchantments_for(ih, mid, mut eb)
+                let ok: bool = false
+                let k: u64 = 0u64
+                while k < n.to_u64() && k < 16u64 {
+                    if eb[k].hash == sharp_h && eb[k].level >= 5u32 { ok = true }
+                    k += 1u64
+                }
+                if !ok { return .None }
+                has_book = true
+            } else {
+                return .None
+            }
+        }
+        i += 1u64
+    }
+    if has_sword && has_lens && has_book {
+        .Some(make_stack_handle(aa_hash("lens_of_the_killer"), 1u32, 0u32))
+    } else {
+        .None
+    }
+}
+
+/// Evaluates all 25 Actually Additions `marrow:custom_crafting` recipes.
+pub fn eval_custom_craft(ci: marrow.CraftInput, tiny_coal_enabled: bool) -> Option<marrow.StackHandle> needs { marrow.WorldRead, marrow.Data } {
+    let rh: u64 = ci.recipe_hash
+    // 4 Battery upgrades (preserving energy & enabled state via meta_id)
+    if rh == aa_hash("double_battery") {
+        return match_battery_upgrade(ci, aa_hash("single_battery"), aa_hash("enori_crystal"), aa_hash("double_battery"))
+    }
+    if rh == aa_hash("triple_battery") {
+        return match_battery_upgrade(ci, aa_hash("double_battery"), aa_hash("empowered_enori_crystal"), aa_hash("triple_battery"))
+    }
+    if rh == aa_hash("quadruple_battery") {
+        return match_battery_upgrade(ci, aa_hash("triple_battery"), aa_hash("empowered_enori_crystal"), aa_hash("quadruple_battery"))
+    }
+    if rh == aa_hash("quintuple_battery") {
+        return match_battery_upgrade(ci, aa_hash("quadruple_battery"), aa_hash("empowered_diamatine_crystal"), aa_hash("quintuple_battery"))
+    }
+    // 4 tinyCoal config-gated recipes
+    if rh == aa_hash("coal_to_tiny") {
+        if !tiny_coal_enabled { return .None }
+        return match_single(ci, id_h("minecraft:coal"), aa_hash("tiny_coal"), 8u32)
+    }
+    if rh == aa_hash("charcoal_to_tiny") {
+        if !tiny_coal_enabled { return .None }
+        return match_single(ci, id_h("minecraft:charcoal"), aa_hash("tiny_charcoal"), 8u32)
+    }
+    if rh == aa_hash("tiny_to_coal") {
+        if !tiny_coal_enabled { return .None }
+        return match_ring_8(ci, aa_hash("tiny_coal"), id_h("minecraft:coal"))
+    }
+    if rh == aa_hash("tiny_to_charcoal") {
+        if !tiny_coal_enabled { return .None }
+        return match_ring_8(ci, aa_hash("tiny_charcoal"), id_h("minecraft:charcoal"))
+    }
+    // Lens of the Killer
+    if rh == aa_hash("lens_of_the_killer") {
+        return match_lens_killer(ci)
+    }
+    // 16 Drill coloring recipes (preserving energy & installed upgrades via meta_id)
+    let i: u64 = 0u64
+    while i < 16u64 {
+        let cn: str = dye_name(i)
+        if rh == id_h("actuallyadditions:drill_coloring/dye_drill_${cn}") {
+            return match_drill_dye(ci, "c:dyes/${cn}", "minecraft:${cn}_dye", "drill_${cn}")
+        }
+        i += 1u64
+    }
+    .None
+}

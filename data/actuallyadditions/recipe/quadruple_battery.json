@@ -1,0 +1,18 @@
+{
+  "type": "marrow:custom_crafting",
+  "id": "actuallyadditions:quadruple_battery",
+  "category": "misc",
+  "pattern": [
+    " R ",
+    "ICI",
+    "III"
+  ],
+  "key": {
+    "C": "actuallyadditions:advanced_coil",
+    "I": "actuallyadditions:empowered_enori_crystal",
+    "R": "actuallyadditions:triple_battery"
+  },
+  "result": {
+    "id": "actuallyadditions:quadruple_battery"
+  }
+}

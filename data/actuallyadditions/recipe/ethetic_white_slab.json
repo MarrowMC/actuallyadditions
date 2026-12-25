@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "Q": "actuallyadditions:ethetic_white_block"
+  },
+  "pattern": [
+    "QQQ"
+  ],
+  "result": {
+    "id": "actuallyadditions:ethetic_white_slab",
+    "count": 6
+  }
+}

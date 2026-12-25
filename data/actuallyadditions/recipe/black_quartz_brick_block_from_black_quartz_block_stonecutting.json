@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": "actuallyadditions:black_quartz_block",
+  "result": {
+    "id": "actuallyadditions:black_quartz_brick_block"
+  }
+}

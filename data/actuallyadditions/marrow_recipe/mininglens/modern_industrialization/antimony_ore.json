@@ -1,0 +1,12 @@
+{
+  "type": "actuallyadditions:mining_lens",
+  "ingredient": {
+    "tag": "actuallyadditions:stone_ore_replaceables"
+  },
+  "result": {
+    "count": 1,
+    "id": "modern_industrialization:antimony_ore"
+  },
+  "weight": 1000,
+  "optional_mod": "modern_industrialization"
+}

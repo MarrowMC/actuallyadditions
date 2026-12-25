@@ -1,0 +1,77 @@
+// Unofficial Marrow port of Ellpeck/ActuallyAdditions (MIT, v1.3.26, cd9d9c63).
+// Not made by, endorsed by, or affiliated with Ellpeck, Mrbysco, Flanks255, or upstream contributors.
+Mod {
+    id: "actuallyadditions"
+    name: "Actually Additions (Unofficial Marrow Port)"
+    version: "0.0.1"
+    side: .Both
+    sdk: "^0.3.7"
+    mc: ["26.4.1"]
+    license: "MIT"
+    description: "Automation, wireless laser relays, phantomfaces, Atomic Reconstructor, Empowerer, canola oil power, crops, coffee, drills, and handy gadgets. Unofficial Marrow port of Ellpeck/ActuallyAdditions (v1.3.26)."
+    icon: "assets/actuallyadditions/icon.png"
+    homepage: "https://github.com/MarrowMC/actuallyadditions"
+    issues: "https://github.com/MarrowMC/actuallyadditions/issues"
+    repo: "https://github.com/MarrowMC/actuallyadditions"
+    authors: ["MarrowMC", "Ellpeck (upstream)"]
+    contributors: [
+        Credit { name: "MarrowMC (unofficial port)", role: "Author", homepage: "https://github.com/MarrowMC/actuallyadditions" },
+        Credit { name: "Ellpeck (upstream)", role: "Author", homepage: "https://github.com/Ellpeck/ActuallyAdditions" },
+        Credit { name: "Mrbysco (upstream maintainer)", role: "Contributor", homepage: "https://github.com/Ellpeck/ActuallyAdditions" },
+        Credit { name: "Flanks255 (upstream maintainer)", role: "Contributor", homepage: "https://github.com/Ellpeck/ActuallyAdditions" },
+        Credit { name: "ErrorMikey (upstream porter)", role: "Contributor" },
+        Credit { name: "Ridanisaurus (upstream 1.20+ textures)", role: "Contributor" },
+        Credit { name: "BootyToast, GlenthorLP, canitzp (upstream textures and models)", role: "Contributor" }
+    ]
+    links: [
+        Link { key: "modmenu.modrinth", url: "https://modrinth.com/mod/actually-additions" },
+        Link { key: "modmenu.curseforge", url: "https://www.curseforge.com/minecraft/mc-mods/actually-additions" },
+        Link { key: "actuallyadditions.upstream", url: "https://github.com/Ellpeck/ActuallyAdditions" }
+    ]
+    namespaces: ["actuallyadditions"]
+    has_config_screen: true
+    caps: [.Machine, .Render, .WorldRead, .WorldWrite, .Gen, .Input, .Hud, .Assets, .Net, .Save]
+    hooks: [
+        .Init,
+        .Shutdown,
+        .ClientTick,
+        .ServerTick,
+        .Input,
+        .Hud2d,
+        .WorldRenderInstanced,
+        .ChunkGen,
+        .PlayerJoin,
+        .PlayerLeave,
+        .PlayerDeath,
+        .BlockPlace,
+        .BlockBreak,
+        .BlockInteract,
+        .BlockEvent,
+        .ItemAction,
+        .EntityInteract,
+        .ItemTooltip,
+        .LootModify,
+        .CraftEval,
+        .Dispense,
+        .PortIo,
+        .NetC2s,
+        .NetS2c,
+        .WorldLoad,
+        .WorldSave,
+        .ConfigReload,
+        .ClientCommand,
+        .ScreenLifecycle,
+    ]
+    commands: [
+        Command {
+            name: "actuallyadditions"
+            side: .Client
+            perm_level: 0
+            executable: true
+            children: [
+                Literal { name: "config", perm_level: 0, executable: true }
+            ]
+        }
+    ]
+    deps: []
+}

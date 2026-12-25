@@ -1,0 +1,923 @@
+namespace actuallyadditions
+
+// Dynamic `PortBus` (`.PortIo`, `PORT_FLAG_DYNAMIC`) bridge for ITEM, FLUID, and
+// ENERGY across all Actually Additions machines, Battery Box, Phantomfaces,
+// Laser Relays, Item Interfaces, and Player Interface, plus cross-mod neighbor
+// transfers (including `storagedrawers` and vanilla containers).
+
+/// Registers all applicable `PORT_FLAG_DYNAMIC` endpoints for `m`.
+pub fn portbus_register_machine(mut m: MachineNode) needs { marrow.WorldWrite } {
+    let sp: MachineSpec = machine_spec(m.kind)
+    let p: BlockCoord = m.pos
+    if sp.port_item {
+        if marrow.WorldWrite.port_register(p.dim, p.x, p.y, p.z, FACE_NONE, marrow.PORT_DOMAIN_ITEM, marrow.PORT_ACCESS_BOTH, 64i64) {
+            let _: bool = marrow.WorldWrite.port_set_flags(p.dim, p.x, p.y, p.z, FACE_NONE, marrow.PORT_DOMAIN_ITEM, marrow.PORT_FLAG_DYNAMIC)
+        }
+    }
+    if sp.port_fluid {
+        let fcap: i64 = if sp.tank_a_cap > 0i32 { sp.tank_a_cap.to_i64() } else { 10000i64 }
+        if marrow.WorldWrite.port_register(p.dim, p.x, p.y, p.z, FACE_NONE, marrow.PORT_DOMAIN_FLUID, marrow.PORT_ACCESS_BOTH, fcap) {
+            let _: bool = marrow.WorldWrite.port_set_flags(p.dim, p.x, p.y, p.z, FACE_NONE, marrow.PORT_DOMAIN_FLUID, marrow.PORT_FLAG_DYNAMIC)
+        }
+    }
+    if sp.port_energy {
+        let ecap: i64 = if m.energy_cap > 0i32 { m.energy_cap.to_i64() } else { 2_000_000i64 }
+        let acc: u8 = if sp.max_recv > 0i32 && sp.max_extract > 0i32 {
+            marrow.PORT_ACCESS_BOTH
+        } else if sp.max_recv > 0i32 {
+            marrow.PORT_ACCESS_INSERT
+        } else if sp.max_extract > 0i32 {
+            marrow.PORT_ACCESS_EXTRACT
+        } else {
+            marrow.PORT_ACCESS_BOTH
+        }
+        if marrow.WorldWrite.port_register(p.dim, p.x, p.y, p.z, FACE_NONE, marrow.PORT_DOMAIN_ENERGY, acc, ecap) {
+            let _: bool = marrow.WorldWrite.port_set_flags(p.dim, p.x, p.y, p.z, FACE_NONE, marrow.PORT_DOMAIN_ENERGY, marrow.PORT_FLAG_DYNAMIC)
+        }
+    }
+    m.ports_registered = true
+}
+
+/// Unregisters all `PortBus` endpoints for `(pos, kind)`.
+pub fn portbus_unregister_machine(pos: BlockCoord, kind: u8) needs { marrow.WorldWrite } {
+    let sp: MachineSpec = machine_spec(kind)
+    if sp.port_item {
+        let _: bool = marrow.WorldWrite.port_unregister(pos.dim, pos.x, pos.y, pos.z, FACE_NONE, marrow.PORT_DOMAIN_ITEM)
+    }
+    if sp.port_fluid {
+        let _: bool = marrow.WorldWrite.port_unregister(pos.dim, pos.x, pos.y, pos.z, FACE_NONE, marrow.PORT_DOMAIN_FLUID)
+    }
+    if sp.port_energy {
+        let _: bool = marrow.WorldWrite.port_unregister(pos.dim, pos.x, pos.y, pos.z, FACE_NONE, marrow.PORT_DOMAIN_ENERGY)
+    }
+}
+
+/// Unregisters all `PortBus` endpoints for every machine in `st`.
+pub fn portbus_unregister_all(mut st: LiveState) needs { marrow.WorldWrite } {
+    let i: u64 = 0u64
+    while i < st.machines.len() {
+        if st.machines[i].ports_registered {
+            portbus_unregister_machine(st.machines[i].pos, st.machines[i].kind)
+            st.machines[i].ports_registered = false
+        }
+        i += 1u64
+    }
+}
+
+/// Registers `PortBus` endpoints for every machine in `st`.
+pub fn portbus_register_all(mut st: LiveState) needs { marrow.WorldWrite } {
+    let i: u64 = 0u64
+    while i < st.machines.len() {
+        portbus_register_machine(mut st.machines[i])
+        i += 1u64
+    }
+}
+
+/// Queries the live max stack size for `(item_hash, meta_id)` (defaults to 64, or 1 for known unstackables).
+pub fn item_max_stack(item_hash: u64, meta_id: u32) -> i32 needs { marrow.WorldRead } {
+    if item_hash == 0u64 { return 64i32 }
+    if marrow.WorldRead.item_details_for(item_hash, meta_id) is .Some(d) {
+        if d.max_stack >= 1u32 && d.max_stack <= 99u32 {
+            return d.max_stack.to_i32()
+        }
+    }
+    if energy_spec_for_item(item_hash).cap > 0i32 || is_aiot_item(item_hash) || is_aa_oil_bucket(item_hash) {
+        return 1i32
+    }
+    if item_hash == aa_hash("travelers_sack") || item_hash == aa_hash("void_sack")
+        || item_hash == aa_hash("filter") || item_hash == aa_hash("coffee_cup")
+        || item_hash == aa_hash("water_bowl") || item_hash == aa_hash("booklet")
+        || item_hash == aa_hash("laser_wrench") || item_hash == aa_hash("phantom_connector")
+        || item_hash == aa_hash("player_probe") || item_hash == aa_hash("crafter_on_a_stick")
+        || item_hash == aa_hash("wings_of_the_bats") || item_hash == aa_hash("crate_keeper")
+        || item_hash == aa_hash("leaf_blower") || item_hash == aa_hash("advanced_leaf_blower")
+        || drill_upgrade_bit(item_hash) != 0u16
+        || item_hash == id_h("minecraft:water_bucket") || item_hash == id_h("minecraft:lava_bucket")
+        || item_hash == id_h("minecraft:milk_bucket")
+    {
+        return 1i32
+    }
+    64i32
+}
+
+/// Finds the online, alive, non-spectator, same-dimension, in-range owner of a `Player Interface`.
+/// Strictly owner-only: returns `.None` when unbound or when the owner is offline/out of range/dead.
+pub fn resolve_player_interface_owner(m: MachineNode) -> Option<u32> needs { marrow.WorldRead } {
+    if m.kind != MK_PLAYER_INTERFACE { return .None }
+    if m.owner_hi == 0u64 && m.owner_lo == 0u64 { return .None }
+    if m.energy <= 0i32 { return .None }
+    let pids: [u32; 64] = [0u32; 64]
+    let n: u32 = marrow.WorldRead.player_list(mut pids)
+    let r: f64 = (if m.range <= 0i32 { PLAYER_IFACE_RANGE_DEFAULT } else { m.range }).to_f64()
+    let rsq: f64 = r * r
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 64u64 {
+        let pid: u32 = pids[i]
+        if marrow.WorldRead.player_uuid(pid) is .Some((hi, lo)) {
+            if hi == m.owner_hi && lo == m.owner_lo {
+                if marrow.WorldRead.player_dim(pid) != m.pos.dim { return .None }
+                let .Some(v) = marrow.WorldRead.player_vitals(pid) else { return .None }
+                if (v.flags & marrow.PLAYER_FLAG_DEAD) != 0u32 || v.health <= 0.0f32 { return .None }
+                if v.game_mode == marrow.GAME_MODE_SPECTATOR { return .None }
+                let pp: marrow.Vec3d = marrow.WorldRead.player_pos(pid)
+                let dx: f64 = pp.x - (m.pos.x.to_f64() + 0.5)
+                let dy: f64 = pp.y - (m.pos.y.to_f64() + 0.5)
+                let dz: f64 = pp.z - (m.pos.z.to_f64() + 0.5)
+                if dx * dx + dy * dy + dz * dz <= rsq {
+                    return .Some(pid)
+                }
+                return .None
+            }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+// --- Energy I/O ---
+
+/// Inserts up to `amount` CF into the AA machine at `idx` (handling Battery Box, Phantom Energyface, and Energy Laser Relay).
+/// Strictly conserving: returns exact CF deducted from the caller (`delivered + loss` for relays).
+pub fn aa_energy_insert(mut st: LiveState, idx: u64, amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if amount <= 0i32 || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    let kind: u8 = st.machines[idx].kind
+    if kind == MK_PHANTOM_ENERGYFACE {
+        let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
+        if tgt == from_pos { return 0i32 }
+        st.port_depth += 1u8
+        let got: i32 = world_energy_insert(mut st, tgt, FACE_NONE, amount, simulate, st.machines[idx].pos)
+        st.port_depth -= 1u8
+        return got
+    }
+    if laser_type_for_kind(kind) == LASER_ENERGY {
+        return relay_energy_transmit(mut st, idx, amount, simulate, from_pos)
+    }
+    if kind == MK_BATTERY_BOX {
+        let bs: AaStack = st.machines[idx].slots[0u64]
+        if stack_is_empty(bs) { return 0i32 }
+        let es: EnergySpec = energy_spec_for_item(bs.item_hash)
+        if !es.is_battery { return 0i32 }
+        let d: AaItemData = read_item_data(bs.meta_id)
+        let space: i32 = es.cap - clamp_i32(d.energy, 0i32, es.cap)
+        let lim: i32 = if amount < es.transfer { amount } else { es.transfer }
+        let acc: i32 = if lim < space { lim } else { space }
+        if acc <= 0i32 { return 0i32 }
+        if !simulate {
+            d.energy = clamp_i32(d.energy + acc, 0i32, es.cap)
+            if write_item_data(bs.meta_id, d, es.cap, true) is .Some(nmid) {
+                st.machines[idx].slots[0u64] = stack_new(bs.item_hash, 1i32, nmid)
+                st.dirty = true
+            } else {
+                return 0i32
+            }
+        }
+        return acc
+    }
+    let sp: MachineSpec = machine_spec(kind)
+    let max_r: i32 = if kind == MK_RECONSTRUCTOR {
+        let r: i32 = st.machines[idx].energy_cap / 60i32
+        if r < 5000i32 { 5000i32 } else { r }
+    } else {
+        sp.max_recv
+    }
+    if max_r <= 0i32 { return 0i32 }
+    let space: i32 = st.machines[idx].energy_cap - st.machines[idx].energy
+    if space <= 0i32 { return 0i32 }
+    let lim: i32 = if amount < max_r { amount } else { max_r }
+    let acc: i32 = if lim < space { lim } else { space }
+    if !simulate && acc > 0i32 {
+        st.machines[idx].energy += acc
+        st.dirty = true
+    }
+    acc
+}
+
+/// Extracts up to `max_amount` CF from the AA machine at `idx`.
+pub fn aa_energy_extract(mut st: LiveState, idx: u64, max_amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if max_amount <= 0i32 || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    let kind: u8 = st.machines[idx].kind
+    if kind == MK_PHANTOM_ENERGYFACE {
+        let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
+        if tgt == from_pos { return 0i32 }
+        st.port_depth += 1u8
+        let got: i32 = world_energy_extract(mut st, tgt, FACE_NONE, max_amount, simulate, st.machines[idx].pos)
+        st.port_depth -= 1u8
+        return got
+    }
+    if kind == MK_BATTERY_BOX {
+        let bs: AaStack = st.machines[idx].slots[0u64]
+        if stack_is_empty(bs) { return 0i32 }
+        let es: EnergySpec = energy_spec_for_item(bs.item_hash)
+        if !es.is_battery { return 0i32 }
+        let d: AaItemData = read_item_data(bs.meta_id)
+        let have: i32 = clamp_i32(d.energy, 0i32, es.cap)
+        let lim: i32 = if max_amount < es.transfer { max_amount } else { es.transfer }
+        let take: i32 = if lim < have { lim } else { have }
+        if take <= 0i32 { return 0i32 }
+        if !simulate {
+            d.energy = have - take
+            if write_item_data(bs.meta_id, d, es.cap, true) is .Some(nmid) {
+                st.machines[idx].slots[0u64] = stack_new(bs.item_hash, 1i32, nmid)
+                st.dirty = true
+            } else {
+                return 0i32
+            }
+        }
+        return take
+    }
+    let sp: MachineSpec = machine_spec(kind)
+    let max_e: i32 = if kind == MK_OIL_GENERATOR { st.cfg.oil_generator_transfer } else { sp.max_extract }
+    if max_e <= 0i32 { return 0i32 }
+    let have: i32 = st.machines[idx].energy
+    if have <= 0i32 { return 0i32 }
+    let lim: i32 = if max_amount < max_e { max_amount } else { max_e }
+    let take: i32 = if lim < have { lim } else { have }
+    if !simulate && take > 0i32 {
+        st.machines[idx].energy -= take
+        st.dirty = true
+    }
+    take
+}
+
+/// Inserts energy into any block at `pos` (internal AA machine first, else external `PortBus`).
+pub fn world_energy_insert(mut st: LiveState, pos: BlockCoord, face: u8, amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if amount <= 0i32 { return 0i32 }
+    if find_machine(st.machines.view_of(), pos) is .Some(idx) {
+        return aa_energy_insert(mut st, idx, amount, simulate, from_pos)
+    }
+    let moved: i64 = marrow.WorldWrite.port_insert(pos.dim, pos.x, pos.y, pos.z, face, marrow.PORT_DOMAIN_ENERGY, id_h("marrow:energy"), 0u32, amount.to_i64(), simulate)
+    if moved <= 0i64 && face != FACE_NONE {
+        moved = marrow.WorldWrite.port_insert(pos.dim, pos.x, pos.y, pos.z, FACE_NONE, marrow.PORT_DOMAIN_ENERGY, id_h("marrow:energy"), 0u32, amount.to_i64(), simulate)
+    }
+    if moved <= 0i64 { 0i32 } else if moved > amount.to_i64() { amount } else { moved.to_i32() }
+}
+
+/// Extracts energy from any block at `pos`.
+pub fn world_energy_extract(mut st: LiveState, pos: BlockCoord, face: u8, max_amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if max_amount <= 0i32 { return 0i32 }
+    if find_machine(st.machines.view_of(), pos) is .Some(idx) {
+        return aa_energy_extract(mut st, idx, max_amount, simulate, from_pos)
+    }
+    let moved: i64 = marrow.WorldWrite.port_extract(pos.dim, pos.x, pos.y, pos.z, face, marrow.PORT_DOMAIN_ENERGY, id_h("marrow:energy"), 0u32, max_amount.to_i64(), simulate)
+    if moved <= 0i64 { 0i32 } else if moved > max_amount.to_i64() { max_amount } else { moved.to_i32() }
+}
+
+/// Transmits energy across a connected Energy Laser Relay network with strict loop and loss conservation.
+/// Never sends back into `from_pos` or into another relay; returns exact CF consumed (`delivered + loss`).
+pub fn relay_energy_transmit(mut st: LiveState, src_idx: u64, amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if st.machines[src_idx].relay_mode == RELAY_MODE_OUTPUT_ONLY { return 0i32 }
+    let (src_cap, src_loss) = relay_energy_stats(st.machines[src_idx].kind)
+    let budget: i32 = if amount < src_cap { amount } else { src_cap }
+    if budget <= 0i32 { return 0i32 }
+    let net: [u64; 128] = [0u64; 128]
+    let n: u64 = collect_relay_network(st.machines.view_of(), st.links.view_of(), src_idx, mut net)
+    if n <= 1u64 { return 0i32 }
+    let src_pos: BlockCoord = st.machines[src_idx].pos
+    let loss_on: bool = st.cfg.laser_relay_loss
+    let rem: i32 = budget
+    let spent: i32 = 0i32
+    st.port_depth += 1u8
+    let i: u64 = 0u64
+    while i < n && rem > 0i32 {
+        let ri: u64 = net[i]
+        if ri != src_idx && st.machines[ri].relay_mode != RELAY_MODE_INPUT_ONLY {
+            let rpos: BlockCoord = st.machines[ri].pos
+            let (rcap, rloss) = relay_energy_stats(st.machines[ri].kind)
+            let cap_pair: i32 = if src_cap < rcap { src_cap } else { rcap }
+            let hi_loss: i32 = if src_loss > rloss { src_loss } else { rloss }
+            let f: u8 = 0u8
+            while f < 6u8 && rem > 0i32 {
+                let np: BlockCoord = coord_step(rpos, f, 1i32)
+                if np != from_pos && np != src_pos {
+                    let is_relay: bool = if find_machine(st.machines.view_of(), np) is .Some(ni) {
+                        laser_type_for_kind(st.machines[ni].kind) != LASER_NONE
+                    } else {
+                        false
+                    }
+                    if !is_relay {
+                        let offer: i32 = if rem < cap_pair { rem } else { cap_pair }
+                        let (deliv_max, _loss_est) = calc_relay_loss(offer, hi_loss, loss_on)
+                        if deliv_max > 0i32 {
+                            let can_take: i32 = world_energy_insert(mut st, np, face_opposite(f), deliv_max, true, rpos)
+                            if can_take > 0i32 {
+                                // Exact conservation: charge `actual + loss` where `loss = floor(actual * pct / 100)` bounded by `offer - actual`.
+                                let actual: i32 = if simulate {
+                                    can_take
+                                } else {
+                                    world_energy_insert(mut st, np, face_opposite(f), can_take, false, rpos)
+                                }
+                                if actual > 0i32 {
+                                    let loss: i32 = if loss_on && hi_loss > 0i32 {
+                                        let raw_l: i32 = ((actual.to_i64() * hi_loss.to_i64()) / (100i64 - hi_loss.to_i64())).to_i32()
+                                        let max_l: i32 = rem - actual
+                                        clamp_i32(raw_l, 0i32, if max_l < 0i32 { 0i32 } else { max_l })
+                                    } else {
+                                        0i32
+                                    }
+                                    let cost: i32 = actual + loss
+                                    spent += cost
+                                    rem -= cost
+                                }
+                            }
+                        }
+                    }
+                }
+                f += 1u8
+            }
+        }
+        i += 1u64
+    }
+    st.port_depth -= 1u8
+    spent
+}
+
+/// Pushes stored energy from generator/enervator/battery-box `idx` to all 6 adjacent neighbors.
+pub fn push_energy_neighbors(mut st: LiveState, idx: u64) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if idx >= st.machines.len() { return }
+    let pos: BlockCoord = st.machines[idx].pos
+    let avail: i32 = aa_energy_extract(mut st, idx, 100_000i32, true, pos)
+    if avail <= 0i32 { return }
+    let rem: i32 = avail
+    let f: u8 = 0u8
+    while f < 6u8 && rem > 0i32 {
+        let np: BlockCoord = coord_step(pos, f, 1i32)
+        let accepted: i32 = world_energy_insert(mut st, np, face_opposite(f), rem, false, pos)
+        if accepted > 0i32 {
+            let _ = aa_energy_extract(mut st, idx, accepted, false, pos)
+            rem -= accepted
+        }
+        f += 1u8
+    }
+}
+
+// --- Fluid I/O ---
+
+/// Inserts up to `amount` mB of `fluid_hash` into the AA machine at `idx`.
+pub fn aa_fluid_insert(mut st: LiveState, idx: u64, fluid_hash: u64, amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if fluid_hash == 0u64 || amount <= 0i32 || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    let kind: u8 = st.machines[idx].kind
+    if kind == MK_PHANTOM_LIQUIFACE {
+        let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
+        if tgt == from_pos { return 0i32 }
+        st.port_depth += 1u8
+        let got: i32 = world_fluid_insert(mut st, tgt, FACE_NONE, fluid_hash, amount, simulate, st.machines[idx].pos)
+        st.port_depth -= 1u8
+        return got
+    }
+    if kind == MK_RELAY_FLUID {
+        return relay_fluid_transmit(mut st, idx, fluid_hash, amount, simulate, from_pos)
+    }
+    if kind == MK_CANOLA_PRESS || kind == MK_FLUID_COLLECTOR { return 0i32 }
+    if kind == MK_COFFEE_MACHINE && fluid_hash != id_h("minecraft:water") { return 0i32 }
+    if kind == MK_OIL_GENERATOR && !(match_liquid_fuel(st.recipes, fluid_hash) is .Some(_)) { return 0i32 }
+    if kind == MK_FERMENTING_BARREL && !(match_fermenting(st.recipes, fluid_hash) is .Some(_)) { return 0i32 }
+    if kind == MK_FERMENTING_BARREL || kind == MK_OIL_GENERATOR || kind == MK_FLUID_PLACER || kind == MK_COFFEE_MACHINE {
+        let acc: i32 = tank_fill(mut st.machines[idx].tank_a, fluid_hash, amount, simulate)
+        if !simulate && acc > 0i32 { st.dirty = true }
+        return acc
+    }
+    0i32
+}
+
+/// Extracts up to `max_amount` mB of `want_fluid` (`0` = any) from the AA machine at `idx`.
+/// Returns `(fluid_hash, drained_mb)`.
+pub fn aa_fluid_extract(mut st: LiveState, idx: u64, want_fluid: u64, max_amount: i32, simulate: bool, from_pos: BlockCoord) -> (u64, i32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if max_amount <= 0i32 || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return (0u64, 0i32) }
+    let kind: u8 = st.machines[idx].kind
+    if kind == MK_PHANTOM_LIQUIFACE {
+        let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return (0u64, 0i32) }
+        if tgt == from_pos { return (0u64, 0i32) }
+        st.port_depth += 1u8
+        let r: (u64, i32) = world_fluid_extract(mut st, tgt, FACE_NONE, want_fluid, max_amount, simulate, st.machines[idx].pos)
+        st.port_depth -= 1u8
+        return r
+    }
+    if kind == MK_FERMENTING_BARREL {
+        let fh: u64 = st.machines[idx].tank_b.fluid_hash
+        let d: i32 = tank_drain(mut st.machines[idx].tank_b, want_fluid, max_amount, simulate)
+        if !simulate && d > 0i32 { st.dirty = true }
+        return (if d > 0i32 { fh } else { 0u64 }, d)
+    }
+    if kind == MK_CANOLA_PRESS || kind == MK_FLUID_COLLECTOR {
+        let fh: u64 = st.machines[idx].tank_a.fluid_hash
+        let d: i32 = tank_drain(mut st.machines[idx].tank_a, want_fluid, max_amount, simulate)
+        if !simulate && d > 0i32 { st.dirty = true }
+        return (if d > 0i32 { fh } else { 0u64 }, d)
+    }
+    (0u64, 0i32)
+}
+
+/// Inserts fluid into any block at `pos` (internal AA first, else external `PortBus`).
+pub fn world_fluid_insert(mut st: LiveState, pos: BlockCoord, face: u8, fluid_hash: u64, amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if fluid_hash == 0u64 || amount <= 0i32 { return 0i32 }
+    if find_machine(st.machines.view_of(), pos) is .Some(idx) {
+        return aa_fluid_insert(mut st, idx, fluid_hash, amount, simulate, from_pos)
+    }
+    let moved: i64 = marrow.WorldWrite.port_insert(pos.dim, pos.x, pos.y, pos.z, face, marrow.PORT_DOMAIN_FLUID, fluid_hash, 0u32, amount.to_i64(), simulate)
+    if moved <= 0i64 { 0i32 } else if moved > amount.to_i64() { amount } else { moved.to_i32() }
+}
+
+/// Extracts fluid from any block at `pos`.
+pub fn world_fluid_extract(mut st: LiveState, pos: BlockCoord, face: u8, want_fluid: u64, max_amount: i32, simulate: bool, from_pos: BlockCoord) -> (u64, i32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if max_amount <= 0i32 { return (0u64, 0i32) }
+    if find_machine(st.machines.view_of(), pos) is .Some(idx) {
+        return aa_fluid_extract(mut st, idx, want_fluid, max_amount, simulate, from_pos)
+    }
+    if want_fluid == 0u64 { return (0u64, 0i32) }
+    let moved: i64 = marrow.WorldWrite.port_extract(pos.dim, pos.x, pos.y, pos.z, face, marrow.PORT_DOMAIN_FLUID, want_fluid, 0u32, max_amount.to_i64(), simulate)
+    if moved <= 0i64 { (0u64, 0i32) } else { (want_fluid, if moved > max_amount.to_i64() { max_amount } else { moved.to_i32() }) }
+}
+
+priv fn relay_fluid_transmit(mut st: LiveState, src_idx: u64, fluid_hash: u64, amount: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if st.machines[src_idx].relay_mode == RELAY_MODE_OUTPUT_ONLY { return 0i32 }
+    let rate: i32 = st.cfg.fluid_laser_transfer_rate
+    let rem: i32 = if amount < rate { amount } else { rate }
+    if rem <= 0i32 { return 0i32 }
+    let net: [u64; 128] = [0u64; 128]
+    let n: u64 = collect_relay_network(st.machines.view_of(), st.links.view_of(), src_idx, mut net)
+    if n <= 1u64 { return 0i32 }
+    let src_pos: BlockCoord = st.machines[src_idx].pos
+    let moved_total: i32 = 0i32
+    st.port_depth += 1u8
+    let i: u64 = 0u64
+    while i < n && rem > 0i32 {
+        let ri: u64 = net[i]
+        if ri != src_idx && st.machines[ri].relay_mode != RELAY_MODE_INPUT_ONLY {
+            let rpos: BlockCoord = st.machines[ri].pos
+            let f: u8 = 0u8
+            while f < 6u8 && rem > 0i32 {
+                let np: BlockCoord = coord_step(rpos, f, 1i32)
+                if np != from_pos && np != src_pos {
+                    let is_relay: bool = if find_machine(st.machines.view_of(), np) is .Some(ni) {
+                        laser_type_for_kind(st.machines[ni].kind) != LASER_NONE
+                    } else {
+                        false
+                    }
+                    if !is_relay {
+                        let acc: i32 = world_fluid_insert(mut st, np, face_opposite(f), fluid_hash, rem, simulate, rpos)
+                        if acc > 0i32 {
+                            moved_total += acc
+                            rem -= acc
+                        }
+                    }
+                }
+                f += 1u8
+            }
+        }
+        i += 1u64
+    }
+    st.port_depth -= 1u8
+    moved_total
+}
+
+/// Pushes output fluid from `idx` (`canola_press`, `fermenting_barrel`, `fluid_collector`) to adjacent fluid relays/tanks.
+pub fn push_fluid_neighbors(mut st: LiveState, idx: u64, max_mb: i32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if idx >= st.machines.len() { return }
+    let pos: BlockCoord = st.machines[idx].pos
+    let (fh, avail) = aa_fluid_extract(mut st, idx, 0u64, max_mb, true, pos)
+    if fh == 0u64 || avail <= 0i32 { return }
+    let rem: i32 = avail
+    let f: u8 = 0u8
+    while f < 6u8 && rem > 0i32 {
+        let np: BlockCoord = coord_step(pos, f, 1i32)
+        let acc: i32 = world_fluid_insert(mut st, np, face_opposite(f), fh, rem, false, pos)
+        if acc > 0i32 {
+            let _ = aa_fluid_extract(mut st, idx, fh, acc, false, pos)
+            rem -= acc
+        }
+        f += 1u8
+    }
+}
+
+// --- Item I/O ---
+
+/// Inserts up to `stack.count` into any block at `pos` (AA machine, external `PortBus` like `storagedrawers`, or vanilla container).
+pub fn world_item_insert(mut st: LiveState, pos: BlockCoord, face: u8, stack: AaStack, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    if stack_is_empty(stack) { return 0i32 }
+    if find_machine(st.machines.view_of(), pos) is .Some(idx) {
+        return aa_item_insert(mut st, idx, marrow.PORT_IO_SLOT_ANY, stack, simulate, from_pos)
+    }
+    // Try cross-mod PortBus directly at pos (sided first, then FACE_NONE e.g. storagedrawers).
+    let probe: [marrow.PortSlotView; 1] = [marrow.port_slot_view_empty()]
+    let has_port: bool = marrow.WorldRead.port_slots_query(pos.dim, pos.x, pos.y, pos.z, face, marrow.PORT_DOMAIN_ITEM, 0u32, mut probe) > 0u32
+    if has_port {
+        let mv: i64 = if face != FACE_NONE {
+            marrow.WorldWrite.port_insert(pos.dim, pos.x, pos.y, pos.z, face, marrow.PORT_DOMAIN_ITEM, stack.item_hash, stack.meta_id, stack.count.to_i64(), simulate)
+        } else { 0i64 }
+        if mv <= 0i64 {
+            mv = marrow.WorldWrite.port_insert(pos.dim, pos.x, pos.y, pos.z, FACE_NONE, marrow.PORT_DOMAIN_ITEM, stack.item_hash, stack.meta_id, stack.count.to_i64(), simulate)
+        }
+        return if mv <= 0i64 { 0i32 } else if mv > stack.count.to_i64() { stack.count } else { mv.to_i32() }
+    }
+    // Fallback: vanilla container via storage_transfer_ex (positive delta = insert).
+    let tr: marrow.TransferResult = marrow.WorldWrite.storage_transfer_ex(
+        pos.dim, pos.x, pos.y, pos.z, face, marrow.STORAGE_SLOT_ANY,
+        stack.item_hash, stack.meta_id, stack.count.to_i64(), 0u16, simulate,
+    )
+    if tr.moved <= 0i64 { 0i32 } else if tr.moved > stack.count.to_i64() { stack.count } else { tr.moved.to_i32() }
+}
+
+/// Inserts `stack` into the AA machine at `idx` (automation rules, including Phantom Itemface, Player Interface, and Item Interface).
+pub fn aa_item_insert(mut st: LiveState, idx: u64, slot_hint: u32, stack: AaStack, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    if stack_is_empty(stack) || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    let kind: u8 = st.machines[idx].kind
+    if kind == MK_PHANTOM_ITEMFACE {
+        let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
+        if tgt == from_pos { return 0i32 }
+        st.port_depth += 1u8
+        let got: i32 = world_item_insert(mut st, tgt, FACE_NONE, stack, simulate, st.machines[idx].pos)
+        st.port_depth -= 1u8
+        return got
+    }
+    if kind == MK_PLAYER_INTERFACE {
+        let .Some(pid) = resolve_player_interface_owner(st.machines[idx]) else { return 0i32 }
+        let ms: i32 = item_max_stack(stack.item_hash, stack.meta_id)
+        let rem: i32 = stack.count
+        let s: u16 = 0u16
+        while s < 36u16 && rem > 0i32 {
+            let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s))
+            if stack_same(cur, stack) && cur.count < ms {
+                let mv: i32 = if rem < ms - cur.count { rem } else { ms - cur.count }
+                if !simulate {
+                    let _: bool = marrow.WorldWrite.set_player_slot(pid, s, make_stack_handle(stack.item_hash, (cur.count + mv).to_u32(), stack.meta_id))
+                }
+                rem -= mv
+            }
+            s += 1u16
+        }
+        let s2: u16 = 0u16
+        while s2 < 36u16 && rem > 0i32 {
+            let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s2))
+            if stack_is_empty(cur) {
+                let mv: i32 = if rem < ms { rem } else { ms }
+                if !simulate {
+                    let _: bool = marrow.WorldWrite.set_player_slot(pid, s2, make_stack_handle(stack.item_hash, mv.to_u32(), stack.meta_id))
+                }
+                rem -= mv
+            }
+            s2 += 1u16
+        }
+        return stack.count - rem
+    }
+    if kind == MK_ITEM_INTERFACE || kind == MK_HOPPING_ITEM_INTERFACE {
+        return item_interface_insert(mut st, idx, stack, simulate, from_pos)
+    }
+    let sp: MachineSpec = machine_spec(kind)
+    let n: u64 = sp.slots.to_u64()
+    if n == 0u64 { return 0i32 }
+    let imax: i32 = item_max_stack(stack.item_hash, stack.meta_id)
+    if slot_hint != marrow.PORT_IO_SLOT_ANY {
+        let si: u64 = slot_hint.to_u64()
+        if si >= n || !machine_can_insert_slot(kind, si, stack.item_hash, true) { return 0i32 }
+        let cap: i32 = machine_slot_cap(kind, si, imax)
+        let cur: AaStack = st.machines[idx].slots[si]
+        if stack_is_empty(cur) {
+            let mv: i32 = if stack.count < cap { stack.count } else { cap }
+            if !simulate {
+                st.machines[idx].slots[si] = stack_new(stack.item_hash, mv, stack.meta_id)
+                st.dirty = true
+            }
+            return mv
+        }
+        if stack_same(cur, stack) && cur.count < cap {
+            let mv: i32 = if stack.count < cap - cur.count { stack.count } else { cap - cur.count }
+            if !simulate {
+                st.machines[idx].slots[si] = stack_new(cur.item_hash, cur.count + mv, cur.meta_id)
+                st.dirty = true
+            }
+            return mv
+        }
+        return 0i32
+    }
+    let rem: i32 = stack.count
+    let i: u64 = 0u64
+    while i < n && rem > 0i32 {
+        if machine_can_insert_slot(kind, i, stack.item_hash, true) {
+            let cap: i32 = machine_slot_cap(kind, i, imax)
+            let cur: AaStack = st.machines[idx].slots[i]
+            if stack_same(cur, stack) && cur.count < cap {
+                let mv: i32 = if rem < cap - cur.count { rem } else { cap - cur.count }
+                if !simulate {
+                    st.machines[idx].slots[i] = stack_new(cur.item_hash, cur.count + mv, cur.meta_id)
+                    st.dirty = true
+                }
+                rem -= mv
+            }
+        }
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < n && rem > 0i32 {
+        if machine_can_insert_slot(kind, j, stack.item_hash, true) && stack_is_empty(st.machines[idx].slots[j]) {
+            let cap: i32 = machine_slot_cap(kind, j, imax)
+            let mv: i32 = if rem < cap { rem } else { cap }
+            if !simulate {
+                st.machines[idx].slots[j] = stack_new(stack.item_hash, mv, stack.meta_id)
+                st.dirty = true
+            }
+            rem -= mv
+        }
+        j += 1u64
+    }
+    stack.count - rem
+}
+
+/// Routes an item inserted into an `item_interface` / `hopping_item_interface` through adjacent Item Laser Relays.
+priv fn item_interface_insert(mut st: LiveState, iface_idx: u64, stack: AaStack, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let ipos: BlockCoord = st.machines[iface_idx].pos
+    let start_relay: Option<u64> = .None
+    let f: u8 = 0u8
+    while f < 6u8 {
+        let np: BlockCoord = coord_step(ipos, f, 1i32)
+        if find_machine(st.machines.view_of(), np) is .Some(ri) {
+            if laser_type_for_kind(st.machines[ri].kind) == LASER_ITEM {
+                start_relay = .Some(ri)
+                break
+            }
+        }
+        f += 1u8
+    }
+    let .Some(sr) = start_relay else { return 0i32 }
+    if st.machines[sr].kind == MK_RELAY_ITEM_ADV {
+        if !filter_matches(st.machines[sr].filter_in, stack.item_hash, stack.meta_id) { return 0i32 }
+    }
+    let net: [u64; 128] = [0u64; 128]
+    let n: u64 = collect_relay_network(st.machines.view_of(), st.links.view_of(), sr, mut net)
+    if n == 0u64 { return 0i32 }
+    // Sort connected relays by descending priority (insertion sort, n <= 128).
+    let si: u64 = 1u64
+    while si < n {
+        let key: u64 = net[si]
+        let kp: i32 = st.machines[key].priority
+        let sj: u64 = si
+        while sj > 0u64 && st.machines[net[sj - 1u64]].priority < kp {
+            net[sj] = net[sj - 1u64]
+            sj -= 1u64
+        }
+        net[sj] = key
+        si += 1u64
+    }
+    let rem: i32 = stack.count
+    let sr_pos: BlockCoord = st.machines[sr].pos
+    st.port_depth += 1u8
+    let i: u64 = 0u64
+    while i < n && rem > 0i32 {
+        let ri: u64 = net[i]
+        let rpos: BlockCoord = st.machines[ri].pos
+        let allow_out: bool = if st.machines[ri].kind == MK_RELAY_ITEM_ADV {
+            filter_matches(st.machines[ri].filter_out, stack.item_hash, stack.meta_id)
+        } else {
+            true
+        }
+        if allow_out {
+            let df: u8 = 0u8
+            while df < 6u8 && rem > 0i32 {
+                let np: BlockCoord = coord_step(rpos, df, 1i32)
+                if np != ipos && np != from_pos {
+                    let skip: bool = if find_machine(st.machines.view_of(), np) is .Some(ni) {
+                        let nk: u8 = st.machines[ni].kind
+                        laser_type_for_kind(nk) != LASER_NONE || nk == MK_ITEM_INTERFACE || nk == MK_HOPPING_ITEM_INTERFACE
+                    } else {
+                        false
+                    }
+                    if !skip {
+                        let acc: i32 = world_item_insert(mut st, np, face_opposite(df), stack_new(stack.item_hash, rem, stack.meta_id), simulate, rpos)
+                        if acc > 0i32 {
+                            if !simulate {
+                                push_flying_item(
+                                    mut st.flying, sr_pos.dim,
+                                    [sr_pos.x.to_f64() + 0.5, sr_pos.y.to_f64() + 0.5, sr_pos.z.to_f64() + 0.5],
+                                    [rpos.x.to_f64() + 0.5, rpos.y.to_f64() + 0.5, rpos.z.to_f64() + 0.5],
+                                    stack.item_hash, stack.meta_id,
+                                )
+                            }
+                            rem -= acc
+                        }
+                    }
+                }
+                df += 1u8
+            }
+        }
+        i += 1u64
+    }
+    st.port_depth -= 1u8
+    stack.count - rem
+}
+
+/// Extracts up to `max_count` of `(want_hash, want_meta)` from the AA machine at `idx`.
+pub fn aa_item_extract(mut st: LiveState, idx: u64, slot_hint: u32, want_hash: u64, want_meta: u32, max_count: i32, simulate: bool, from_pos: BlockCoord) -> i32 needs { marrow.WorldRead, marrow.WorldWrite } {
+    if max_count <= 0i32 || idx >= st.machines.len() || st.port_depth >= MAX_PORT_DEPTH { return 0i32 }
+    let kind: u8 = st.machines[idx].kind
+    if kind == MK_PHANTOM_ITEMFACE {
+        let .Some(tgt) = resolve_phantom_target(st.machines.view_of(), idx) else { return 0i32 }
+        if tgt == from_pos { return 0i32 }
+        st.port_depth += 1u8
+        let got: i32 = if find_machine(st.machines.view_of(), tgt) is .Some(ti) {
+            aa_item_extract(mut st, ti, slot_hint, want_hash, want_meta, max_count, simulate, st.machines[idx].pos)
+        } else if want_hash != 0u64 {
+            let mv: i64 = marrow.WorldWrite.port_extract(tgt.dim, tgt.x, tgt.y, tgt.z, FACE_NONE, marrow.PORT_DOMAIN_ITEM, want_hash, want_meta, max_count.to_i64(), simulate)
+            if mv > 0i64 {
+                if mv > max_count.to_i64() { max_count } else { mv.to_i32() }
+            } else {
+                let tr: marrow.TransferResult = marrow.WorldWrite.storage_transfer_ex(
+                    tgt.dim, tgt.x, tgt.y, tgt.z, FACE_NONE, marrow.STORAGE_SLOT_ANY,
+                    want_hash, want_meta, -max_count.to_i64(), 0u16, simulate,
+                )
+                let a: i64 = if tr.moved < 0i64 { -tr.moved } else { tr.moved }
+                if a > max_count.to_i64() { max_count } else { a.to_i32() }
+            }
+        } else {
+            0i32
+        }
+        st.port_depth -= 1u8
+        return got
+    }
+    if kind == MK_PLAYER_INTERFACE {
+        let .Some(pid) = resolve_player_interface_owner(st.machines[idx]) else { return 0i32 }
+        let rem: i32 = max_count
+        let s: u16 = 0u16
+        while s < 36u16 && rem > 0i32 {
+            let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s))
+            if !stack_is_empty(cur) && (want_hash == 0u64 || (cur.item_hash == want_hash && cur.meta_id == want_meta)) {
+                let take: i32 = if rem < cur.count { rem } else { cur.count }
+                if !simulate {
+                    let _: bool = marrow.WorldWrite.set_player_slot(pid, s, stack_to_handle(stack_new(cur.item_hash, cur.count - take, cur.meta_id)))
+                }
+                rem -= take
+            }
+            s += 1u16
+        }
+        return max_count - rem
+    }
+    let n: u64 = machine_spec(kind).slots.to_u64()
+    let rem: i32 = max_count
+    let start: u64 = if slot_hint != marrow.PORT_IO_SLOT_ANY { slot_hint.to_u64() } else { 0u64 }
+    let end: u64 = if slot_hint != marrow.PORT_IO_SLOT_ANY { start + 1u64 } else { n }
+    let i: u64 = start
+    while i < end && i < n && rem > 0i32 {
+        let cur: AaStack = st.machines[idx].slots[i]
+        if !stack_is_empty(cur) && machine_can_extract_slot(kind, i, cur, true) {
+            if want_hash == 0u64 || (cur.item_hash == want_hash && cur.meta_id == want_meta) {
+                let take: i32 = if rem < cur.count { rem } else { cur.count }
+                if !simulate {
+                    st.machines[idx].slots[i] = stack_new(cur.item_hash, cur.count - take, cur.meta_id)
+                    st.dirty = true
+                }
+                rem -= take
+            }
+        }
+        i += 1u64
+    }
+    max_count - rem
+}
+
+/// Handles one synchronous `.PortIo` (`EXT_HOOK_ID_PORT_IO`) request from Marrow's `PortBus` or vanilla hoppers.
+pub fn handle_port_io(mut st: LiveState, req: marrow.PortIoRequest) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Data } {
+    let pos: BlockCoord = BlockCoord { dim: req.dim, x: req.x, y: req.y, z: req.z }
+    let .Some(idx) = find_machine(st.machines.view_of(), pos) else {
+        let _: bool = marrow.port_io_reply_amount(0i64)
+        return
+    }
+    let from_pos: BlockCoord = if req.query_face < 6u8 { coord_step(pos, req.query_face, 1i32) } else { pos }
+    if req.domain == marrow.PORT_DOMAIN_ENERGY {
+        if req.op == marrow.PORT_IO_OP_QUERY {
+            let (amt, cap) = if st.machines[idx].kind == MK_BATTERY_BOX {
+                let bs: AaStack = st.machines[idx].slots[0u64]
+                let es: EnergySpec = energy_spec_for_item(bs.item_hash)
+                if es.is_battery { (read_item_data(bs.meta_id).energy, es.cap) } else { (0i32, 0i32) }
+            } else {
+                (st.machines[idx].energy, st.machines[idx].energy_cap)
+            }
+            let view: [marrow.PortSlotView; 1] = [marrow.PortSlotView {
+                resource_hash: id_h("marrow:energy"),
+                amount: amt.to_i64(),
+                capacity: cap.to_i64(),
+                meta_id: 0u32,
+                flags: 0u32,
+            }]
+            let _: bool = marrow.port_io_reply_slots(1u32, view)
+            return
+        }
+        let lim: i32 = if req.amount <= 0i64 { 0i32 } else if req.amount > 100_000_000i64 { 100_000_000i32 } else { req.amount.to_i32() }
+        if req.op == marrow.PORT_IO_OP_INSERT {
+            let got: i32 = aa_energy_insert(mut st, idx, lim, req.simulate, from_pos)
+            let _: bool = marrow.port_io_reply_amount(got.to_i64())
+            return
+        }
+        if req.op == marrow.PORT_IO_OP_EXTRACT {
+            let got: i32 = aa_energy_extract(mut st, idx, lim, req.simulate, from_pos)
+            let _: bool = marrow.port_io_reply_amount(got.to_i64())
+            return
+        }
+        let _: bool = marrow.port_io_reply_amount(0i64)
+        return
+    }
+    if req.domain == marrow.PORT_DOMAIN_FLUID {
+        if req.op == marrow.PORT_IO_OP_QUERY {
+            let ta: AaTank = st.machines[idx].tank_a
+            let tb: AaTank = st.machines[idx].tank_b
+            if tb.cap > 0i32 {
+                let vs: [marrow.PortSlotView; 2] = [
+                    marrow.PortSlotView { resource_hash: ta.fluid_hash, amount: ta.amount.to_i64(), capacity: ta.cap.to_i64(), meta_id: 0u32, flags: 0u32 },
+                    marrow.PortSlotView { resource_hash: tb.fluid_hash, amount: tb.amount.to_i64(), capacity: tb.cap.to_i64(), meta_id: 0u32, flags: 0u32 },
+                ]
+                let _: bool = marrow.port_io_reply_slots(2u32, vs)
+            } else {
+                let vs: [marrow.PortSlotView; 1] = [
+                    marrow.PortSlotView { resource_hash: ta.fluid_hash, amount: ta.amount.to_i64(), capacity: ta.cap.to_i64(), meta_id: 0u32, flags: 0u32 },
+                ]
+                let _: bool = marrow.port_io_reply_slots(1u32, vs)
+            }
+            return
+        }
+        let lim: i32 = if req.amount <= 0i64 { 0i32 } else if req.amount > 1_000_000i64 { 1_000_000i32 } else { req.amount.to_i32() }
+        if req.op == marrow.PORT_IO_OP_INSERT {
+            let got: i32 = aa_fluid_insert(mut st, idx, req.resource_hash, lim, req.simulate, from_pos)
+            let _: bool = marrow.port_io_reply_amount(got.to_i64())
+            return
+        }
+        if req.op == marrow.PORT_IO_OP_EXTRACT {
+            let (_, got) = aa_fluid_extract(mut st, idx, req.resource_hash, lim, req.simulate, from_pos)
+            let _: bool = marrow.port_io_reply_amount(got.to_i64())
+            return
+        }
+        let _: bool = marrow.port_io_reply_amount(0i64)
+        return
+    }
+    if req.domain == marrow.PORT_DOMAIN_ITEM {
+        if req.op == marrow.PORT_IO_OP_QUERY {
+            let kind: u8 = st.machines[idx].kind
+            if kind == MK_PHANTOM_ITEMFACE {
+                if resolve_phantom_target(st.machines.view_of(), idx) is .Some(tgt) {
+                    if find_machine(st.machines.view_of(), tgt) is .Some(ti) {
+                        reply_machine_item_slots(st.machines[ti], req.slot_start)
+                        return
+                    }
+                    let buf: [marrow.PortSlotView; 64] = [marrow.port_slot_view_empty(); 64]
+                    let got: u32 = marrow.WorldRead.port_slots_query(tgt.dim, tgt.x, tgt.y, tgt.z, FACE_NONE, marrow.PORT_DOMAIN_ITEM, req.slot_start, mut buf)
+                    let cnt: u64 = if got.to_u64() > 64u64 { 64u64 } else { got.to_u64() }
+                    let _: bool = marrow.port_io_reply_slots(got, buf[0u64..cnt])
+                    return
+                }
+                let empty: [marrow.PortSlotView; 0] = []
+                let _: bool = marrow.port_io_reply_slots(0u32, empty)
+                return
+            }
+            if kind == MK_PLAYER_INTERFACE {
+                if resolve_player_interface_owner(st.machines[idx]) is .Some(pid) {
+                    let page: [marrow.PortSlotView; 36] = [marrow.port_slot_view_empty(); 36]
+                    let s: u64 = 0u64
+                    while s < 36u64 {
+                        let cur: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, s.to_u16()))
+                        page[s] = marrow.PortSlotView { resource_hash: cur.item_hash, amount: cur.count.to_i64(), capacity: 64i64, meta_id: cur.meta_id, flags: 0u32 }
+                        s += 1u64
+                    }
+                    let st_i: u64 = if req.slot_start.to_u64() > 36u64 { 36u64 } else { req.slot_start.to_u64() }
+                    let _: bool = marrow.port_io_reply_slots(36u32, page[st_i..36u64])
+                    return
+                }
+                let empty: [marrow.PortSlotView; 0] = []
+                let _: bool = marrow.port_io_reply_slots(0u32, empty)
+                return
+            }
+            if kind == MK_ITEM_INTERFACE || kind == MK_HOPPING_ITEM_INTERFACE {
+                let one: [marrow.PortSlotView; 1] = [marrow.PortSlotView { resource_hash: 0u64, amount: 0i64, capacity: 64i64, meta_id: 0u32, flags: 0u32 }]
+                let _: bool = marrow.port_io_reply_slots(1u32, one)
+                return
+            }
+            reply_machine_item_slots(st.machines[idx], req.slot_start)
+            return
+        }
+        let lim: i32 = if req.amount <= 0i64 { 0i32 } else if req.amount > 99i64 { 99i32 } else { req.amount.to_i32() }
+        if req.op == marrow.PORT_IO_OP_INSERT {
+            let got: i32 = aa_item_insert(mut st, idx, req.slot_start, stack_new(req.resource_hash, lim, req.meta_id), req.simulate, from_pos)
+            let _: bool = marrow.port_io_reply_amount(got.to_i64())
+            return
+        }
+        if req.op == marrow.PORT_IO_OP_EXTRACT {
+            let got: i32 = aa_item_extract(mut st, idx, req.slot_start, req.resource_hash, req.meta_id, lim, req.simulate, from_pos)
+            let _: bool = marrow.port_io_reply_amount(got.to_i64())
+            return
+        }
+    }
+    let _: bool = marrow.port_io_reply_amount(0i64)
+}
+
+priv fn reply_machine_item_slots(m: MachineNode, slot_start: u32) needs { marrow.WorldWrite } {
+    let n: u64 = machine_spec(m.kind).slots.to_u64()
+    let page: [marrow.PortSlotView; 12] = [marrow.port_slot_view_empty(); 12]
+    let i: u64 = 0u64
+    while i < n && i < 12u64 {
+        let s: AaStack = m.slots[i]
+        page[i] = marrow.PortSlotView {
+            resource_hash: s.item_hash,
+            amount: s.count.to_i64(),
+            capacity: machine_slot_cap(m.kind, i, 64i32).to_i64(),
+            meta_id: s.meta_id,
+            flags: 0u32,
+        }
+        i += 1u64
+    }
+    let s0: u64 = if slot_start.to_u64() > n { n } else { slot_start.to_u64() }
+    let _: bool = marrow.port_io_reply_slots(n.to_u32(), page[s0..n])
+}

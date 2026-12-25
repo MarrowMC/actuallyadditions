@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:paper",
+    "actuallyadditions:black_quartz"
+  ],
+  "result": {
+    "id": "actuallyadditions:item_tag"
+  }
+}

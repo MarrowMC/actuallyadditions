@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "A": "actuallyadditions:empowered_void_crystal",
+    "C": "actuallyadditions:advanced_coil",
+    "O": "#c:obsidians"
+  },
+  "pattern": [
+    "OAO",
+    "ACA",
+    "OAO"
+  ],
+  "result": {
+    "id": "actuallyadditions:shock_suppressor"
+  }
+}

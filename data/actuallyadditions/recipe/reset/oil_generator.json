@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:oil_generator"
+  ],
+  "result": {
+    "id": "actuallyadditions:oil_generator"
+  }
+}

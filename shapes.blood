@@ -1,0 +1,167 @@
+namespace actuallyadditions
+
+// Clean-room `MSH2` quarter-pixel voxel shapes (1 pixel = 4 units, 1 block = 64 units)
+// matching the non-full-cube silhouettes of Actually Additions v1.3.26.
+
+priv fn qb(x0: i16, y0: i16, z0: i16, x1: i16, y1: i16, z1: i16) -> content.QuarterBox {
+    content.QuarterBox {
+        min_x: x0 * 4i16,
+        min_y: y0 * 4i16,
+        min_z: z0 * 4i16,
+        max_x: x1 * 4i16,
+        max_y: y1 * 4i16,
+        max_z: z1 * 4i16,
+    }
+}
+
+priv fn set_all(mut b: content.ContentPackBuilder, path: str, sk: u16, boxes: [content.QuarterBox]) {
+    let _: bool = b.set_block_shape_msh2_channel(AA_NS, path, sk, content.MSH2_CH_OUTLINE, boxes)
+    let _: bool = b.set_block_shape_msh2_channel(AA_NS, path, sk, content.MSH2_CH_COLLISION, boxes)
+    let _: bool = b.set_block_shape_msh2_channel(AA_NS, path, sk, content.MSH2_CH_RAYCAST, boxes)
+}
+
+priv fn set_outline_only(mut b: content.ContentPackBuilder, path: str, sk: u16, boxes: [content.QuarterBox]) {
+    let empty: [content.QuarterBox; 0] = []
+    let _: bool = b.set_block_shape_msh2_channel(AA_NS, path, sk, content.MSH2_CH_OUTLINE, boxes)
+    let _: bool = b.set_block_shape_msh2_channel(AA_NS, path, sk, content.MSH2_CH_COLLISION, empty)
+    let _: bool = b.set_block_shape_msh2_channel(AA_NS, path, sk, content.MSH2_CH_RAYCAST, boxes)
+}
+
+/// Applies `MSH2` shapes for a 6-way face-attached block starting from an `UP`-facing box.
+priv fn set_6way_from_up(mut b: content.ContentPackBuilder, path: str, up_box: content.QuarterBox, solid: bool) {
+    let def_arr: [content.QuarterBox; 1] = [up_box]
+    if solid {
+        set_all(mut b, path, content.MSH2_STATE_DEFAULT, def_arr)
+    } else {
+        set_outline_only(mut b, path, content.MSH2_STATE_DEFAULT, def_arr)
+    }
+    let f: u8 = 0u8
+    while f < 6u8 {
+        let rot: [content.QuarterBox; 1] = [content.quarter_box_rotate_facing(up_box, content.FACE_UP, f)]
+        if solid {
+            set_all(mut b, path, f.to_u16(), rot)
+        } else {
+            set_outline_only(mut b, path, f.to_u16(), rot)
+        }
+        f += 1u8
+    }
+}
+
+/// Registers all custom `MSH2` block shapes on `b`.
+pub fn register_aa_shapes(mut b: content.ContentPackBuilder) {
+    let def: u16 = content.MSH2_STATE_DEFAULT
+
+    // Display Stand & Empowerer low-profile pedestal silhouette (matches v1.3.26 SIMPLE_STAND_SHAPE).
+    let stand: [content.QuarterBox; 2] = [
+        qb(0i16, 0i16, 0i16, 16i16, 6i16, 16i16),
+        qb(4i16, 6i16, 4i16, 12i16, 10i16, 12i16),
+    ]
+    set_all(mut b, "display_stand", def, stand)
+    set_all(mut b, "empowerer", def, stand)
+
+    // Battery Box.
+    let batbox: [content.QuarterBox; 2] = [
+        qb(0i16, 0i16, 0i16, 16i16, 3i16, 16i16),
+        qb(2i16, 3i16, 2i16, 14i16, 10i16, 14i16),
+    ]
+    set_all(mut b, "battery_box", def, batbox)
+
+    // Canola Press.
+    let press: [content.QuarterBox; 3] = [
+        qb(1i16, 0i16, 1i16, 15i16, 6i16, 15i16),
+        qb(3i16, 6i16, 3i16, 13i16, 9i16, 13i16),
+        qb(1i16, 9i16, 1i16, 15i16, 16i16, 15i16),
+    ]
+    set_all(mut b, "canola_press", def, press)
+
+    // Fermenting Barrel.
+    let barrel: [content.QuarterBox; 1] = [qb(1i16, 0i16, 1i16, 15i16, 16i16, 15i16)]
+    set_all(mut b, "fermenting_barrel", def, barrel)
+
+    // Coffee Machine, Firework Box, Shock Suppressor, Heat Collector, Ranged Collector, XP Solidifier.
+    let coffee: [content.QuarterBox; 1] = [qb(1i16, 0i16, 1i16, 15i16, 16i16, 15i16)]
+    set_all(mut b, "coffee_machine", def, coffee)
+    let fw: [content.QuarterBox; 1] = [qb(1i16, 0i16, 1i16, 15i16, 14i16, 15i16)]
+    set_all(mut b, "firework_box", def, fw)
+    let sup: [content.QuarterBox; 2] = [
+        qb(0i16, 0i16, 0i16, 16i16, 4i16, 16i16),
+        qb(3i16, 4i16, 3i16, 13i16, 16i16, 13i16),
+    ]
+    set_all(mut b, "shock_suppressor", def, sup)
+    let heat: [content.QuarterBox; 1] = [qb(1i16, 0i16, 1i16, 15i16, 15i16, 15i16)]
+    set_all(mut b, "heat_collector", def, heat)
+    let rcol: [content.QuarterBox; 2] = [
+        qb(0i16, 0i16, 0i16, 16i16, 4i16, 16i16),
+        qb(2i16, 4i16, 2i16, 14i16, 15i16, 14i16),
+    ]
+    set_all(mut b, "ranged_collector", def, rcol)
+    let xps: [content.QuarterBox; 1] = [qb(1i16, 0i16, 1i16, 15i16, 16i16, 15i16)]
+    set_all(mut b, "xp_solidifier", def, xps)
+    let booster: [content.QuarterBox; 1] = [qb(2i16, 0i16, 2i16, 14i16, 16i16, 14i16)]
+    set_all(mut b, "phantom_booster", def, booster)
+    let iface: [content.QuarterBox; 1] = [qb(1i16, 0i16, 1i16, 15i16, 16i16, 15i16)]
+    set_all(mut b, "item_interface", def, iface)
+    set_all(mut b, "hopping_item_interface", def, iface)
+
+    // Generators & Bio Reactor (slightly inset non-occluding outline).
+    let gen: [content.QuarterBox; 1] = [qb(0i16, 0i16, 0i16, 16i16, 16i16, 16i16)]
+    set_all(mut b, "coal_generator", def, gen)
+    set_all(mut b, "oil_generator", def, gen)
+    set_all(mut b, "bio_reactor", def, gen)
+    set_all(mut b, "leaf_generator", def, gen)
+    set_all(mut b, "greenhouse_glass", def, gen)
+
+    // 6 Laser Relays (6-way mounted).
+    let relay_up: content.QuarterBox = qb(4i16, 0i16, 4i16, 12i16, 12i16, 12i16)
+    let relays: [str; 6] = [
+        "laser_relay", "laser_relay_advanced", "laser_relay_extreme",
+        "laser_relay_fluids", "laser_relay_item", "laser_relay_item_advanced",
+    ]
+    let ri: u64 = 0u64
+    while ri < 6u64 {
+        set_6way_from_up(mut b, relays[ri], relay_up, true)
+        ri += 1u64
+    }
+
+    // 6 Crystal Clusters (6-way mounted).
+    let cluster_up: content.QuarterBox = qb(3i16, 0i16, 3i16, 13i16, 8i16, 13i16)
+    let clusters: [str; 6] = [
+        "enori_crystal_cluster", "restonia_crystal_cluster", "palis_crystal_cluster",
+        "diamatine_crystal_cluster", "void_crystal_cluster", "emeradic_crystal_cluster",
+    ]
+    let ci: u64 = 0u64
+    while ci < 6u64 {
+        set_6way_from_up(mut b, clusters[ci], cluster_up, true)
+        ci += 1u64
+    }
+
+    // Tiny Torch (no collision, outline per facing).
+    let t_up: [content.QuarterBox; 1] = [qb(6i16, 0i16, 6i16, 10i16, 7i16, 10i16)]
+    let t_n: [content.QuarterBox; 1] = [qb(6i16, 3i16, 11i16, 10i16, 10i16, 16i16)]
+    let t_s: [content.QuarterBox; 1] = [qb(6i16, 3i16, 0i16, 10i16, 10i16, 5i16)]
+    let t_w: [content.QuarterBox; 1] = [qb(11i16, 3i16, 6i16, 16i16, 10i16, 10i16)]
+    let t_e: [content.QuarterBox; 1] = [qb(0i16, 3i16, 6i16, 5i16, 10i16, 10i16)]
+    set_outline_only(mut b, "tiny_torch", def, t_up)
+    set_outline_only(mut b, "tiny_torch", DIR_DOWN.to_u16(), t_up)
+    set_outline_only(mut b, "tiny_torch", DIR_UP.to_u16(), t_up)
+    set_outline_only(mut b, "tiny_torch", DIR_NORTH.to_u16(), t_n)
+    set_outline_only(mut b, "tiny_torch", DIR_SOUTH.to_u16(), t_s)
+    set_outline_only(mut b, "tiny_torch", DIR_WEST.to_u16(), t_w)
+    set_outline_only(mut b, "tiny_torch", DIR_EAST.to_u16(), t_e)
+
+    // 4 Crops (no collision, low outline scaled by age 0..7).
+    let crops: [str; 4] = ["canola", "rice", "flax", "coffee"]
+    let heights: [i16; 8] = [3i16, 5i16, 7i16, 9i16, 11i16, 12i16, 14i16, 16i16]
+    let k: u64 = 0u64
+    while k < 4u64 {
+        let cdef: [content.QuarterBox; 1] = [qb(0i16, 0i16, 0i16, 16i16, 12i16, 16i16)]
+        set_outline_only(mut b, crops[k], def, cdef)
+        let a: u64 = 0u64
+        while a < 8u64 {
+            let ca: [content.QuarterBox; 1] = [qb(0i16, 0i16, 0i16, 16i16, heights[a], 16i16)]
+            set_outline_only(mut b, crops[k], a.to_u16(), ca)
+            a += 1u64
+        }
+        k += 1u64
+    }
+}

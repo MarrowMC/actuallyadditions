@@ -1,0 +1,148 @@
+namespace actuallyadditions
+
+// Deterministic `HOOK_CHUNK_GEN` world generation matching upstream v1.3.26:
+// - `black_quartz_ore`: 8 veins/chunk, size 6, trapezoid Y -25..=45, stone/deepslate replaceables.
+// - Wild crop patches (age 7 on grass/dirt in overworld, config-gated):
+//   - `canola` (hot or sparse vegetation, rarity 1/8)
+//   - `coffee` (hot overworld, rarity 1/8)
+//   - `flax` (cold or dense vegetation, rarity 1/8)
+//   - `rice` (overworld adjacent to water, rarity 1/4)
+// Village `andrew_period_house` and `farm_*` crop rules are registered declaratively
+// via `data/actuallyadditions/marrow_worldgen/{pool,processor}_additions.json`.
+
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn chunk_seed(world_seed: u64, cx: i32, cz: i32, salt: u64) -> u64 {
+    let ux: u64 = (cx.to_i64() + 0x1_0000_0000i64).to_u64()
+    let uz: u64 = (cz.to_i64() + 0x1_0000_0000i64).to_u64()
+    let s: u64 = world_seed ^ (ux * 0x9E37_79B9_7F4A_7C15u64) ^ (uz * 0xBF58_476D_1CE4_E5B9u64) ^ salt
+    if s == 0u64 { 0x1234_5678_9ABC_DEF0u64 } else { s }
+}
+
+/// Returns a deterministic trapezoid-distributed Y in `[-25, 45]` (peak near `10`).
+@budget(max_heap_allocs: 0)
+pub fn sample_quartz_y(mut rng: u64) -> i32 {
+    let a: i32 = rng_bound(mut rng, 36u32).to_i32()
+    let b: i32 = rng_bound(mut rng, 36u32).to_i32()
+    -25i32 + a + b
+}
+
+priv fn is_ore_replaceable(state_id: u32) -> bool needs { marrow.WorldRead } {
+    if state_id == 0u32 || state_id == marrow.BLOCK_UNLOADED { return false }
+    let .Some(bm) = marrow.WorldRead.block_meta(state_id) else { return false }
+    let bh: u64 = bm.block_hash
+    bh == id_h("minecraft:stone") || bh == id_h("minecraft:granite")
+        || bh == id_h("minecraft:diorite") || bh == id_h("minecraft:andesite")
+        || bh == id_h("minecraft:deepslate") || bh == id_h("minecraft:tuff")
+}
+
+priv fn is_wild_soil(state_id: u32) -> bool needs { marrow.WorldRead } {
+    if state_id == 0u32 || state_id == marrow.BLOCK_UNLOADED { return false }
+    let .Some(bm) = marrow.WorldRead.block_meta(state_id) else { return false }
+    bm.block_hash == id_h("minecraft:grass_block") || bm.block_hash == id_h("minecraft:dirt")
+}
+
+priv fn has_adjacent_water(dim: i32, x: i32, y: i32, z: i32) -> bool needs { marrow.WorldRead } {
+    let dirs: [(i32, i32); 4] = [(1i32, 0i32), (-1i32, 0i32), (0i32, 1i32), (0i32, -1i32)]
+    let i: u64 = 0u64
+    while i < 4u64 {
+        let (dx, dz) = dirs[i]
+        let sid: u32 = marrow.WorldRead.get_block(dim, x + dx, y, z + dz)
+        if sid != 0u32 && sid != marrow.BLOCK_UNLOADED {
+            if marrow.WorldRead.block_meta(sid) is .Some(bm) {
+                if bm.fluid_hash == id_h("minecraft:water") { return true }
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn place_wild_patch(
+    dim: i32,
+    bx: i32,
+    bz: i32,
+    crop_state_name: str,
+    tries: u32,
+    need_water: bool,
+    mut rng: u64,
+) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(cid) = marrow.WorldRead.block_state_id(crop_state_name) else { return }
+    let t: u32 = 0u32
+    while t < tries {
+        let x: i32 = bx + rng_bound(mut rng, 16u32).to_i32()
+        let z: i32 = bz + rng_bound(mut rng, 16u32).to_i32()
+        if marrow.WorldRead.heightmap_y(dim, 0u8, x, z) is .Some(hy) {
+            if hy > 0i32 && hy < 250i32 {
+                let above: u32 = marrow.WorldRead.get_block(dim, x, hy, z)
+                let below: u32 = marrow.WorldRead.get_block(dim, x, hy - 1i32, z)
+                if above == 0u32 && is_wild_soil(below) {
+                    if !need_water || has_adjacent_water(dim, x, hy - 1i32, z) {
+                        marrow.WorldWrite.set_block(dim, x, hy, z, cid)
+                    }
+                }
+            }
+        }
+        t += 1u32
+    }
+}
+
+/// Runs deterministic overworld ore and wild-crop generation for chunk `(dim, cx, cz)`.
+pub fn generate_chunk(cfg: AaConfig, world_seed: u64, dim: i32, cx: i32, cz: i32) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if dim != 0i32 { return }
+    let bx: i32 = cx * 16i32
+    let bz: i32 = cz * 16i32
+    let min_y: i32 = -64i32
+    if marrow.WorldRead.world_info(dim) is .Some(wi) {
+        min_y = wi.min_y
+    }
+
+    // 1. Black Quartz Ore (8 veins, up to 6 blocks each, trapezoid Y -25..=45)
+    if cfg.generate_quartz {
+        if marrow.WorldRead.block_state_id("actuallyadditions:black_quartz_ore") is .Some(ore_sid) {
+            let rng: u64 = chunk_seed(world_seed, cx, cz, 0xAA01_0001u64)
+            let v: u32 = 0u32
+            while v < 8u32 {
+                let ox: i32 = bx + rng_bound(mut rng, 14u32).to_i32() + 1i32
+                let oz: i32 = bz + rng_bound(mut rng, 14u32).to_i32() + 1i32
+                let oy: i32 = sample_quartz_y(mut rng)
+                if oy > min_y + 1i32 {
+                    let k: u32 = 0u32
+                    let px: i32 = ox
+                    let py: i32 = oy
+                    let pz: i32 = oz
+                    while k < 6u32 {
+                        if px >= bx && px < bx + 16i32 && pz >= bz && pz < bz + 16i32 && py > min_y {
+                            let cur: u32 = marrow.WorldRead.get_block(dim, px, py, pz)
+                            if is_ore_replaceable(cur) {
+                                marrow.WorldWrite.set_block(dim, px, py, pz, ore_sid)
+                            }
+                        }
+                        let step: u32 = rng_bound(mut rng, 6u32)
+                        let (dx, dy, dz) = face_offset(step.to_u8())
+                        px += dx; py += dy; pz += dz
+                        k += 1u32
+                    }
+                }
+                v += 1u32
+            }
+        }
+    }
+
+    // 2. Wild crop patches (skip flat/non-natural chunks with no biome climate)
+    let .Some(clim) = marrow.WorldRead.biome_climate_at(dim, bx + 8i32, 64i32, bz + 8i32) else { return }
+    let temp: f32 = clim.base_temp
+    let rng_c: u64 = chunk_seed(world_seed, cx, cz, 0xAA02_0002u64)
+    if cfg.generate_canola && temp >= 0.8f32 && rng_bound(mut rng_c, 8u32) == 0u32 {
+        place_wild_patch(dim, bx, bz, "actuallyadditions:canola[age=7]", 6u32, false, mut rng_c)
+    }
+    if cfg.generate_coffee && temp >= 0.95f32 && rng_bound(mut rng_c, 8u32) == 0u32 {
+        place_wild_patch(dim, bx, bz, "actuallyadditions:coffee[age=7]", 4u32, false, mut rng_c)
+    }
+    if cfg.generate_flax && temp <= 0.7f32 && rng_bound(mut rng_c, 8u32) == 0u32 {
+        place_wild_patch(dim, bx, bz, "actuallyadditions:flax[age=7]", 5u32, false, mut rng_c)
+    }
+    if cfg.generate_rice && rng_bound(mut rng_c, 4u32) == 0u32 {
+        place_wild_patch(dim, bx, bz, "actuallyadditions:rice[age=7]", 12u32, true, mut rng_c)
+    }
+}

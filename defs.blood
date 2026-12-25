@@ -1,0 +1,722 @@
+namespace actuallyadditions
+
+// Declarative `MCNT` v1 content registration for Actually Additions v1.3.26.
+// Auto-harvested by `marrow fuse --compile` via `register_content`.
+//
+// Exact counts:
+// - 121 `TBL_BLOCK` entries (117 block-item blocks + 4 crops)
+// - 4 `TBL_FLUID` + `MFLX` v1 entries (each auto-registers a paired `MarrowLiquidBlock` -> 125 blocks)
+// - 231 `TBL_ITEM` entries (117 block items + 110 items + 4 oil buckets)
+// - 1 `TBL_ENTITY` (`actuallyadditions:worm`, `ENT_NON_LIVING`)
+// - 5 `TBL_SOUND` events
+// - 1 `TBL_CREATIVE_TAB` (`actuallyadditions:tab`, icon `actuallyadditions:booklet`)
+// - 1 `TBL_KEYBIND` (`actuallyadditions:crafting_stick_open`, unbound by default)
+
+priv fn mk_blk(
+    hardness: f32,
+    blast: f32,
+    light: u8,
+    min_tier: u8,
+    tool_mask: u16,
+    layer: u8,
+    flags: u32,
+    state_bits: u16,
+    map_color: u32,
+) -> content.BlockDef {
+    content.BlockDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        hardness,
+        blast_res: blast,
+        light_level: light,
+        min_tool_tier: min_tier,
+        tool_kind_mask: tool_mask,
+        render_layer: layer,
+        flags,
+        state_bits,
+        model_id: 0u32,
+        loot_table_id: 0u32,
+        map_color,
+    }
+}
+
+priv fn mk_item(
+    max_stack: u16,
+    durability: u32,
+    category: u8,
+    attack_dmg: f32,
+    attack_speed: f32,
+    mining_speed: f32,
+    harvest_tier: u8,
+    enchantability: u16,
+    energy_cap: u64,
+    flags: u32,
+) -> content.ItemDef {
+    content.ItemDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        max_stack,
+        durability,
+        rarity: content.RARITY_COMMON,
+        category,
+        attack_dmg,
+        attack_speed,
+        mining_speed,
+        harvest_tier,
+        enchantability,
+        armor_slot: content.ARMOR_NONE,
+        armor_pts: 0.0f32,
+        toughness: 0.0f32,
+        knockback_res: 0.0f32,
+        energy_cap,
+        nutrition: 0u16,
+        saturation: 0.0f32,
+        flags,
+        block_id: 0u32,
+        model_id: 0u32,
+        tab_id: content.CREATIVE_TAB_UNASSIGNED,
+    }
+}
+
+priv fn add_bi(mut b: content.ContentPackBuilder, path: str, item_flags: u32) {
+    let def: content.ItemDef = mk_item(64u16, 0u32, content.ITEM_BLOCK_ITEM, 0.0f32, 0.0f32, 0.0f32, 0u8, 0u16, 0u64, item_flags)
+    b.add_item_in_tab(AA_NS, path, def, AA_NS, AA_TAB_PATH)
+}
+
+priv fn add_blk_and_item(
+    mut b: content.ContentPackBuilder,
+    path: str,
+    def: content.BlockDef,
+    snd: content.BlockSound,
+    item_flags: u32,
+) {
+    b.add_block(AA_NS, path, def)
+    let _: bool = b.set_block_sound(AA_NS, path, snd)
+    add_bi(mut b, path, item_flags)
+}
+
+priv fn add_plain(mut b: content.ContentPackBuilder, path: str, max_stack: u16, flags: u32) {
+    let def: content.ItemDef = mk_item(max_stack, 0u32, content.ITEM_PLAIN, 0.0f32, 0.0f32, 0.0f32, 0u8, 0u16, 0u64, flags)
+    b.add_item_in_tab(AA_NS, path, def, AA_NS, AA_TAB_PATH)
+}
+
+priv fn add_energy_item(mut b: content.ContentPackBuilder, path: str, cap: u32, flags: u32, vis: u8) {
+    let def: content.ItemDef = mk_item(1u16, 0u32, content.ITEM_PLAIN, 0.0f32, 0.0f32, 0.0f32, 0u8, 0u16, cap.to_u64(), flags)
+    b.add_item_in_tab(AA_NS, path, def, AA_NS, AA_TAB_PATH)
+    let _: bool = b.set_item_bar(
+        AA_NS, path, component.KEY_ENERGY, "", cap,
+        vis, content.BAR_COLOR_HSV_DURABILITY, 0u32, content.BAR_FLAG_ROUND_WIDTH,
+    )
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.flags = content.MITX_FLAG_NO_REEQUIP_ANIM
+    let _: bool = b.set_item_extras(AA_NS, path, ex)
+}
+
+priv fn add_drill(mut b: content.ContentPackBuilder, path: str) {
+    let fl: u32 = content.ITEM_CONSUME_USE_CLIENT | content.ITEM_USE_ON_HOOK | content.ITEM_NO_ANVIL
+    let def: content.ItemDef = mk_item(
+        1u16, 0u32, content.ITEM_TOOL,
+        5.0f32, -3.0f32, 8.0f32, 3u8, 0u16, 250000u64, fl,
+    )
+    b.add_item_in_tab(AA_NS, path, def, AA_NS, AA_TAB_PATH)
+    let _: bool = b.set_item_bar(
+        AA_NS, path, component.KEY_ENERGY, "", 250000u32,
+        content.BAR_VIS_ALWAYS, content.BAR_COLOR_HSV_DURABILITY, 0u32, content.BAR_FLAG_ROUND_WIDTH,
+    )
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.flags = content.MITX_FLAG_NO_REEQUIP_ANIM | content.MITX_FLAG_HAS_TOOL_DAMAGE
+    ex.tool_damage_per_block = 0u8
+    ex.mineable_tag = "actuallyadditions:mineable/drill"
+    let _: bool = b.set_item_extras(AA_NS, path, ex)
+}
+
+priv fn add_aiot(
+    mut b: content.ContentPackBuilder,
+    path: str,
+    uses: u32,
+    dmg_bonus: f32,
+    speed: f32,
+    tier: u8,
+    ench: u16,
+    repair: str,
+    fireproof: bool,
+) {
+    let fl: u32 = content.ITEM_USE_ON_HOOK | (if fireproof { content.ITEM_FIREPROOF } else { 0u32 })
+    let def: content.ItemDef = mk_item(
+        1u16, uses * 4u32, content.ITEM_TOOL,
+        4.0f32 + dmg_bonus, -2.0f32, speed, tier, ench, 0u64, fl,
+    )
+    b.add_item_in_tab(AA_NS, path, def, AA_NS, AA_TAB_PATH)
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.mineable_tag = "actuallyadditions:mineable/aio"
+    ex.repair_id = repair.clone()
+    let _: bool = b.set_item_extras(AA_NS, path, ex)
+}
+
+priv fn add_seed(mut b: content.ContentPackBuilder, path: str, crop_id: str, compost_bps: u16) {
+    let def: content.ItemDef = mk_item(64u16, 0u32, content.ITEM_PLAIN, 0.0f32, 0.0f32, 0.0f32, 0u8, 0u16, 0u64, content.ITEM_USE_ON_HOOK)
+    b.add_item_in_tab(AA_NS, path, def, AA_NS, AA_TAB_PATH)
+    let ex: content.ItemExtras = content.item_extras_empty()
+    ex.compost_chance_bps = compost_bps
+    ex.flags = content.MITX_FLAG_USE_ITEM_DESC_PREFIX
+    ex.block_id = crop_id.clone()
+    let _: bool = b.set_item_extras(AA_NS, path, ex)
+}
+
+priv fn add_oil_fluid(mut b: content.ContentPackBuilder, path: str, bucket_path: str, still: str, flow: str, rgba: u32) {
+    b.add_fluid(AA_NS, path, content.FluidDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        color_rgba: rgba,
+        density: 1000i32,
+        viscosity: 1200u32,
+        temp_mk: 300000u32,
+        luminosity: 0u8,
+        is_gas: false,
+        flags: 0u32,
+        block_id: 0u32,
+        bucket_id: 0u32,
+        tex_still_id: 0u32,
+        tex_flow_id: 0u32,
+    })
+    let fex: content.FluidExtras = content.fluid_extras_default()
+    fex.bucket_hash = aa_hash(bucket_path)
+    fex.still_tex = still.clone()
+    fex.flow_tex = flow.clone()
+    fex.flags = content.MFLX_NO_TINT | content.MFLX_TRANSLUCENT | content.MFLX_REPLACEABLE | content.MFLX_ENTITY_INSIDE_EVENT
+    fex.fog_rgba = rgba
+    fex.fog_start = 0.25f32
+    fex.fog_end = 4.0f32
+    b.set_fluid_extras(AA_NS, path, fex)
+
+    let bdef: content.ItemDef = mk_item(
+        1u16, 0u32, content.ITEM_BUCKET, 0.0f32, 0.0f32, 0.0f32, 0u8, 0u16, 0u64,
+        content.ITEM_CONSUME_USE_CLIENT | content.ITEM_USE_ON_HOOK,
+    )
+    b.add_item_in_tab(AA_NS, bucket_path, bdef, AA_NS, AA_TAB_PATH)
+    let iex: content.ItemExtras = content.item_extras_empty()
+    iex.craft_remainder = "minecraft:bucket"
+    let _: bool = b.set_item_extras(AA_NS, bucket_path, iex)
+}
+
+priv fn add_sound_ev(mut b: content.ContentPackBuilder, path: str) {
+    b.add_sound(AA_NS, path, "", content.SoundDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        subtitle_off: 0u32,
+        subtitle_len: 0u32,
+        volume: 1.0f32,
+        pitch: 1.0f32,
+        range: 16.0f32,
+        flags: 0u32,
+    })
+}
+
+priv fn register_blocks(mut b: content.ContentPackBuilder) {
+    let pick: u16 = content.TOOL_PICKAXE
+    let axe: u16 = content.TOOL_AXE
+    let sol: u8 = content.RENDER_SOLID
+    let cut: u8 = content.RENDER_CUTOUT
+    let f_solid: u32 = content.BLK_REQUIRES_TOOL | content.BLK_OPAQUE | content.BLK_TICKLESS
+    let f_mach: u32 = content.BLK_REQUIRES_TOOL | content.BLK_OPAQUE | content.BLK_HAS_COMPARATOR
+    let f_mach_sub: u32 = content.BLK_REQUIRES_TOOL | content.BLK_SUB_BOX_SHAPE | content.BLK_HAS_COMPARATOR | content.BLK_NO_SUFFOCATE
+    let f_face6_out: u32 = content.BLK_FACE_CLICKED | content.BLK_FACE_CLICKED_OUTWARD | content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE
+    let sf4: u16 = content.STATE_FACING
+    let sf6: u16 = content.STATE_FACING_6
+    let slit: u16 = content.STATE_LIT
+
+    // 4 Casings
+    add_blk_and_item(mut b, "wood_casing", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, axe | pick, sol, content.BLK_OPAQUE | content.BLK_TICKLESS, 0u16, 0x8F6B42FFu32), .Wood, 0u32)
+    add_blk_and_item(mut b, "iron_casing", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_solid, 0u16, 0xA8A8A8FFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "ender_casing", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_solid, 0u16, 0x1E3A3AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "lava_factory_casing", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_solid, 0u16, 0x6B3B2AFFu32), .Metal, 0u32)
+
+    // 26 Machines + Lamp Controller
+    add_blk_and_item(mut b, "feeder", mk_blk(0.5f32, 6.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x8A7A5AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "crusher", mk_blk(1.5f32, 10.0f32, 12u8, 0u8, pick, sol, f_mach, sf4 | slit, 0x6E6E6EFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "crusher_double", mk_blk(1.5f32, 10.0f32, 12u8, 0u8, pick, sol, f_mach, sf4 | slit, 0x5E5E5EFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "energizer", mk_blk(2.0f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x7A7A7AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "enervator", mk_blk(2.0f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x7A7A7AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "lava_factory_controller", mk_blk(4.5f32, 20.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x7D3520FFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "lamp_controller", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, content.BLK_REQUIRES_TOOL | content.BLK_SUB_BOX_SHAPE, sf6, 0x707070FFu32), .Stone, 0u32)
+    let lcex: content.BlockExtras = content.block_extras_default()
+    lcex.flags = content.MBLX_NEIGHBOR_EVENT
+    let _: bool = b.set_block_extras(AA_NS, "lamp_controller", lcex)
+
+    add_blk_and_item(mut b, "canola_press", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0xB09B3EFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "fermenting_barrel", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, axe, cut, content.BLK_SUB_BOX_SHAPE | content.BLK_HAS_COMPARATOR | content.BLK_NO_SUFFOCATE, 0u16, 0x8F6B42FFu32), .Wood, 0u32)
+    let fbex: content.BlockExtras = content.block_extras_default()
+    fbex.flags = content.MBLX_IGNITED_BY_LAVA | content.MBLX_INSTRUMENT_BASS
+    let _: bool = b.set_block_extras(AA_NS, "fermenting_barrel", fbex)
+
+    add_blk_and_item(mut b, "oil_generator", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x5A5A5AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "coal_generator", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x4A4A4AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "leaf_generator", mk_blk(5.0f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x4F7A3DFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "xp_solidifier", mk_blk(2.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x62C448FFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "breaker", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf6, 0x707070FFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "placer", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf6, 0x707070FFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "dropper", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, sf6, 0x707070FFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "fluid_placer", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, sf6, 0x4A6B8AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "fluid_collector", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, sf6, 0x4A6B8AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "farmer", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, sf4, 0x5B7D4AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "bio_reactor", mk_blk(2.0f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x4F8A4AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "vertical_digger", mk_blk(8.0f32, 30.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x3A3A3AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "atomic_reconstructor", mk_blk(10.0f32, 80.0f32, 0u8, 0u8, pick, sol, f_mach, sf6, 0x3D4A5AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "ranged_collector", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x6A6A6AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "long_range_breaker", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf6, 0x6A6A6AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "coffee_machine", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, sf4, 0x6E4E37FFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "powered_furnace", mk_blk(1.5f32, 10.0f32, 13u8, 0u8, pick, cut, f_mach_sub, sf4 | slit, 0x6E6E6EFFu32), .Metal, 0u32)
+
+    // 6 Crystal Blocks + 6 Empowered Crystal Blocks + 6 Crystal Clusters
+    let cblocks: [str; 6] = [
+        "enori_crystal_block", "restonia_crystal_block", "palis_crystal_block",
+        "diamatine_crystal_block", "void_crystal_block", "emeradic_crystal_block",
+    ]
+    let eblocks: [str; 6] = [
+        "empowered_enori_crystal_block", "empowered_restonia_crystal_block", "empowered_palis_crystal_block",
+        "empowered_diamatine_crystal_block", "empowered_void_crystal_block", "empowered_emeradic_crystal_block",
+    ]
+    let clusters: [str; 6] = [
+        "enori_crystal_cluster", "restonia_crystal_cluster", "palis_crystal_cluster",
+        "diamatine_crystal_cluster", "void_crystal_cluster", "emeradic_crystal_cluster",
+    ]
+    let ccols: [u32; 6] = [0xEAEAEAFFu32, 0xD12B2BFFu32, 0x2B4FD1FFu32, 0x4EC5F1FFu32, 0x222222FFu32, 0x2BD15EFFu32]
+    let ci: u64 = 0u64
+    while ci < 6u64 {
+        add_blk_and_item(mut b, cblocks[ci], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_solid, 0u16, ccols[ci]), .AmethystBlock, 0u32)
+        add_blk_and_item(mut b, eblocks[ci], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_solid, 0u16, ccols[ci]), .AmethystBlock, content.ITEM_GLINT)
+        add_blk_and_item(mut b, clusters[ci], mk_blk(0.25f32, 1.0f32, 7u8, 0u8, pick, cut, f_face6_out | content.BLK_TICKLESS, sf6, ccols[ci]), .AmethystCluster, 0u32)
+        ci += 1u64
+    }
+
+    // 16 Colored Lamps (lit=false default, emits light 15 when lit=true)
+    let lamps: [str; 16] = [
+        "lamp_white", "lamp_orange", "lamp_magenta", "lamp_light_blue",
+        "lamp_yellow", "lamp_lime", "lamp_pink", "lamp_gray",
+        "lamp_light_gray", "lamp_cyan", "lamp_purple", "lamp_blue",
+        "lamp_brown", "lamp_green", "lamp_red", "lamp_black",
+    ]
+    let li: u64 = 0u64
+    while li < 16u64 {
+        add_blk_and_item(mut b, lamps[li], mk_blk(0.5f32, 3.0f32, 15u8, 0u8, 0u16, sol, content.BLK_OPAQUE | content.BLK_TICKLESS, slit, 0xCCCCCCFFu32), .Glass, 0u32)
+        li += 1u64
+    }
+
+    // Empowerer, Display Stand, Interfaces, Phantoms, Utility, Laser Relays
+    add_blk_and_item(mut b, "empowerer", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x5A6A7AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "display_stand", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x5A6A7AFFu32), .Metal, 0u32)
+    add_blk_and_item(mut b, "player_interface", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x3A4A5AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "item_interface", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x5A7A5AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "hopping_item_interface", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x5A7A5AFFu32), .Stone, 0u32)
+
+    add_blk_and_item(mut b, "phantom_itemface", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x2B2B3BFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "phantom_placer", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x2B2B3BFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "phantom_liquiface", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x2B3B4BFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "phantom_energyface", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x4B2B2BFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "phantom_redstoneface", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach | content.BLK_EMITS_REDSTONE, 0u16, 0x5B2020FFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "phantom_breaker", mk_blk(4.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_mach, 0u16, 0x2B2B3BFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "phantom_booster", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, content.BLK_REQUIRES_TOOL | content.BLK_SUB_BOX_SHAPE | content.BLK_TICKLESS | content.BLK_NO_SUFFOCATE, 0u16, 0x3A3A4AFFu32), .Stone, 0u32)
+
+    add_blk_and_item(mut b, "battery_box", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x5A5A5AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "firework_box", mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x8A3A3AFFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "shock_suppressor", mk_blk(20.0f32, 2000.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x2E2E36FFu32), .Stone, 0u32)
+    add_blk_and_item(mut b, "heat_collector", mk_blk(2.5f32, 10.0f32, 0u8, 0u8, pick, cut, f_mach_sub, 0u16, 0x7A4028FFu32), .Stone, 0u32)
+
+    let relays: [str; 6] = [
+        "laser_relay", "laser_relay_advanced", "laser_relay_extreme",
+        "laser_relay_fluids", "laser_relay_item", "laser_relay_item_advanced",
+    ]
+    let ri: u64 = 0u64
+    while ri < 6u64 {
+        add_blk_and_item(mut b, relays[ri], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, cut, content.BLK_REQUIRES_TOOL | f_face6_out | content.BLK_HAS_COMPARATOR, sf6, 0x4A4A4AFFu32), .Stone, 0u32)
+        ri += 1u64
+    }
+
+    // Ore & 7 Decorative Base Blocks
+    add_blk_and_item(mut b, "black_quartz_ore", mk_blk(1.5f32, 10.0f32, 0u8, 1u8, pick, sol, f_solid, 0u16, 0x555555FFu32), .Stone, 0u32)
+    let dec_bases: [str; 7] = [
+        "ethetic_green_block", "ethetic_white_block", "black_quartz_block",
+        "black_quartz_pillar_block", "chiseled_black_quartz_block",
+        "smooth_black_quartz_block", "black_quartz_brick_block",
+    ]
+    let dec_cols: [u32; 7] = [
+        0x3B7A4AFFu32, 0xE8E8E8FFu32, 0x242424FFu32,
+        0x242424FFu32, 0x242424FFu32, 0x242424FFu32, 0x242424FFu32,
+    ]
+    let dec_walls: [str; 7] = [
+        "ethetic_green_wall", "ethetic_white_wall", "black_quartz_wall",
+        "black_quartz_pillar_wall", "chiseled_black_quartz_wall",
+        "smooth_black_quartz_wall", "black_quartz_brick_wall",
+    ]
+    let dec_slabs: [str; 7] = [
+        "ethetic_green_slab", "ethetic_white_slab", "black_quartz_slab",
+        "black_quartz_pillar_slab", "chiseled_black_quartz_slab",
+        "smooth_black_quartz_slab", "black_quartz_brick_slab",
+    ]
+    let dec_stairs: [str; 7] = [
+        "ethetic_green_stairs", "ethetic_white_stairs", "black_quartz_stair",
+        "black_quartz_pillar_stair", "chiseled_black_quartz_stair",
+        "smooth_black_quartz_stair", "black_quartz_brick_stair",
+    ]
+    let dec_of: [str; 7] = [
+        "actuallyadditions:ethetic_green_block",
+        "actuallyadditions:ethetic_white_block",
+        "actuallyadditions:black_quartz_block",
+        "actuallyadditions:black_quartz_pillar_block",
+        "actuallyadditions:chiseled_black_quartz_block",
+        "actuallyadditions:smooth_black_quartz_block",
+        "actuallyadditions:black_quartz_brick_block",
+    ]
+    let di: u64 = 0u64
+    while di < 7u64 {
+        let col: u32 = dec_cols[di]
+        add_blk_and_item(mut b, dec_bases[di], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_solid, 0u16, col), .Stone, 0u32)
+        let f_sub: u32 = content.BLK_REQUIRES_TOOL | content.BLK_TICKLESS
+        b.add_block_with_base(AA_NS, dec_walls[di], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_sub, 0u16, col), .Wall)
+        let _: bool = b.set_block_sound(AA_NS, dec_walls[di], .Stone)
+        add_bi(mut b, dec_walls[di], 0u32)
+        b.add_block_with_base(AA_NS, dec_slabs[di], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_sub, 0u16, col), .Slab)
+        let _: bool = b.set_block_sound(AA_NS, dec_slabs[di], .Stone)
+        add_bi(mut b, dec_slabs[di], 0u32)
+        b.add_block_with_base(AA_NS, dec_stairs[di], mk_blk(1.5f32, 10.0f32, 0u8, 0u8, pick, sol, f_sub, 0u16, col), content.BlockBase.stairs(dec_of[di]))
+        let _: bool = b.set_block_sound(AA_NS, dec_stairs[di], .Stone)
+        add_bi(mut b, dec_stairs[di], 0u32)
+        di += 1u64
+    }
+
+    // Tiny Torch (light 12, no collision, face-attached)
+    add_blk_and_item(
+        mut b, "tiny_torch",
+        mk_blk(0.0f32, 0.8f32, 12u8, 0u8, 0u16, cut, content.BLK_NO_COLLISION | content.BLK_TICKLESS | f_face6_out, sf6, 0xFFD060FFu32),
+        .Wood, 0u32,
+    )
+    let ttex: content.BlockExtras = content.block_extras_default()
+    ttex.push_reaction = content.PUSH_POPPED
+    let _: bool = b.set_block_extras(AA_NS, "tiny_torch", ttex)
+
+    // Greenhouse Glass (cutout, propagates skylight, random ticks -> bonemeal below)
+    add_blk_and_item(
+        mut b, "greenhouse_glass",
+        mk_blk(0.5f32, 10.0f32, 0u8, 0u8, pick, cut, content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE | content.BLK_NO_REDSTONE_CONDUCT, 0u16, 0x9AD8B0FFu32),
+        .Glass, 0u32,
+    )
+    let ghex: content.BlockExtras = content.block_extras_default()
+    ghex.flags = content.MBLX_RANDOM_TICKS | content.MBLX_PROPAGATES_SKYLIGHT
+    let _: bool = b.set_block_extras(AA_NS, "greenhouse_glass", ghex)
+
+    // 4 Crops (age 0..7, no block-item of their own; planted by seed items)
+    b.add_state_prop(AA_PROP_NS_AGE7, "age", "0,1,2,3,4,5,6,7", content.StatePropSpec {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        values_off: 0u32,
+        values_len: 0u32,
+        kind: content.PROP_INT,
+        bit_width: 3u8,
+        value_count: 8u16,
+        min_val: 0i16,
+        default_val: 0u16,
+    })
+    let age_h: [u64; 1] = [content.id_hash(AA_PROP_NS_AGE7, "age")]
+    let crops: [str; 4] = ["canola", "rice", "flax", "coffee"]
+    let seeds: [str; 4] = ["canola_seeds", "rice_seeds", "flax_seeds", "coffee_beans"]
+    let ki: u64 = 0u64
+    while ki < 4u64 {
+        b.add_block(
+            AA_NS, crops[ki],
+            mk_blk(0.0f32, 0.0f32, 0u8, 0u8, 0u16, cut, content.BLK_NO_COLLISION | content.BLK_SUB_BOX_SHAPE | content.BLK_NO_SUFFOCATE, 0u16, 0x4E8C34FFu32),
+        )
+        let _: bool = b.set_block_sound(AA_NS, crops[ki], .Crop)
+        let _: bool = b.set_block_state_props(AA_NS, crops[ki], age_h)
+        let cex: content.BlockExtras = content.block_extras_default()
+        cex.flags = content.MBLX_RANDOM_TICKS | content.MBLX_BONEMEALABLE | content.MBLX_NEIGHBOR_EVENT
+        cex.push_reaction = content.PUSH_POPPED
+        cex.clone_item_hash = aa_hash(seeds[ki])
+        let _: bool = b.set_block_extras(AA_NS, crops[ki], cex)
+        ki += 1u64
+    }
+}
+
+priv fn register_items(mut b: content.ContentPackBuilder) {
+    // Simple crafting & crop items
+    add_plain(mut b, "canola", 64u16, 0u32)
+    let ex_can: content.ItemExtras = content.item_extras_empty()
+    ex_can.compost_chance_bps = content.COMPOST_BPS_MEDIUM
+    let _: bool = b.set_item_extras(AA_NS, "canola", ex_can)
+
+    // Coffee Cup: 3-sip drinkable food (nutrition 8, always edible, no repair)
+    let coffee_def: content.ItemDef = content.ItemDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        max_stack: 1u16, durability: 3u32, rarity: content.RARITY_COMMON,
+        category: content.ITEM_FOOD,
+        attack_dmg: 0.0f32, attack_speed: 0.0f32, mining_speed: 0.0f32,
+        harvest_tier: 0u8, enchantability: 0u16,
+        armor_slot: content.ARMOR_NONE, armor_pts: 0.0f32, toughness: 0.0f32, knockback_res: 0.0f32,
+        energy_cap: 0u64, nutrition: 8u16, saturation: 20.0f32,
+        flags: content.ITEM_NO_ANVIL,
+        block_id: 0u32, model_id: 0u32, tab_id: content.CREATIVE_TAB_UNASSIGNED,
+    }
+    b.add_item_in_tab(AA_NS, "coffee_cup", coffee_def, AA_NS, AA_TAB_PATH)
+    let ex_cof: content.ItemExtras = content.item_extras_empty()
+    ex_cof.flags = content.MITX_FLAG_ALWAYS_EDIBLE | content.MITX_FLAG_HAS_CONSUMABLE | content.MITX_FLAG_NO_REEQUIP_ANIM
+    ex_cof.consume_seconds = 1.6f32
+    ex_cof.use_anim = content.USE_ANIM_DRINK
+    let _: bool = b.set_item_extras(AA_NS, "coffee_cup", ex_cof)
+
+    add_plain(mut b, "ring", 64u16, 0u32)
+    add_plain(mut b, "basic_coil", 64u16, 0u32)
+    add_plain(mut b, "advanced_coil", 64u16, 0u32)
+    add_plain(mut b, "rice", 64u16, 0u32)
+    let ex_rice: content.ItemExtras = content.item_extras_empty()
+    ex_rice.compost_chance_bps = content.COMPOST_BPS_MEDIUM
+    let _: bool = b.set_item_extras(AA_NS, "rice", ex_rice)
+    add_plain(mut b, "rice_dough", 64u16, 0u32)
+
+    add_plain(mut b, "tiny_coal", 64u16, 0u32)
+    let ex_tc: content.ItemExtras = content.item_extras_empty()
+    ex_tc.fuel_burn_ticks = 200u32
+    let _: bool = b.set_item_extras(AA_NS, "tiny_coal", ex_tc)
+    add_plain(mut b, "tiny_charcoal", 64u16, 0u32)
+    let ex_tch: content.ItemExtras = content.item_extras_empty()
+    ex_tch.fuel_burn_ticks = 200u32
+    let _: bool = b.set_item_extras(AA_NS, "tiny_charcoal", ex_tch)
+
+    add_plain(mut b, "rice_slimeball", 64u16, 0u32)
+    add_plain(mut b, "empty_cup", 64u16, 0u32)
+    add_plain(mut b, "bats_wing", 64u16, 0u32)
+    add_plain(mut b, "drill_core", 64u16, 0u32)
+    add_plain(mut b, "lens", 64u16, 0u32)
+    add_plain(mut b, "ender_star", 64u16, content.ITEM_GLINT)
+    add_plain(mut b, "crystallized_canola_seed", 64u16, 0u32)
+    add_plain(mut b, "empowered_canola_seed", 64u16, content.ITEM_GLINT)
+
+    // 6 Shards + 6 Crystals + 6 Empowered Crystals + Black Quartz
+    let shards: [str; 6] = [
+        "restonia_crystal_shard", "palis_crystal_shard", "diamatine_crystal_shard",
+        "void_crystal_shard", "emeradic_crystal_shard", "enori_crystal_shard",
+    ]
+    let crystals: [str; 6] = [
+        "restonia_crystal", "palis_crystal", "diamatine_crystal",
+        "void_crystal", "emeradic_crystal", "enori_crystal",
+    ]
+    let emp_crystals: [str; 6] = [
+        "empowered_restonia_crystal", "empowered_palis_crystal", "empowered_diamatine_crystal",
+        "empowered_void_crystal", "empowered_emeradic_crystal", "empowered_enori_crystal",
+    ]
+    let ci: u64 = 0u64
+    while ci < 6u64 {
+        add_plain(mut b, shards[ci], 64u16, 0u32)
+        add_plain(mut b, crystals[ci], 64u16, 0u32)
+        add_plain(mut b, emp_crystals[ci], 64u16, content.ITEM_GLINT)
+        ci += 1u64
+    }
+    add_plain(mut b, "black_quartz", 64u16, 0u32)
+
+    // Engineer's Goggles (helmet slot, 0 armor, unbreakable, 26.4.1 equipment asset `actuallyadditions:goggles`)
+    let gogs: [str; 2] = ["engineers_goggles", "engineers_goggles_advanced"]
+    let gi: u64 = 0u64
+    while gi < 2u64 {
+        let gd: content.ItemDef = content.ItemDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            max_stack: 1u16, durability: 0u32, rarity: content.RARITY_COMMON,
+            category: content.ITEM_ARMOR,
+            attack_dmg: 0.0f32, attack_speed: 0.0f32, mining_speed: 0.0f32,
+            harvest_tier: 0u8, enchantability: 0u16,
+            armor_slot: content.ARMOR_HEAD, armor_pts: 0.0f32, toughness: 0.0f32, knockback_res: 0.0f32,
+            energy_cap: 0u64, nutrition: 0u16, saturation: 0.0f32,
+            flags: content.ITEM_NO_ANVIL,
+            block_id: 0u32, model_id: 0u32, tab_id: content.CREATIVE_TAB_UNASSIGNED,
+        }
+        b.add_item_in_tab(AA_NS, gogs[gi], gd, AA_NS, AA_TAB_PATH)
+        let _: bool = b.set_item_armor_material(AA_NS, gogs[gi], "actuallyadditions:goggles", "minecraft:item.armor.equip_generic", "")
+        gi += 1u64
+    }
+
+    // Laser upgrades, gadgets, sacks, tools
+    add_plain(mut b, "laser_upgrade_range", 64u16, 0u32)
+    add_plain(mut b, "laser_upgrade_invisibility", 64u16, 0u32)
+    add_energy_item(mut b, "handheld_filler", 500000u32, content.ITEM_CONSUME_USE_ON_CLIENT | content.ITEM_USE_ON_HOOK, content.BAR_VIS_ALWAYS)
+    add_plain(mut b, "travelers_sack", 1u16, content.ITEM_CONSUME_USE_CLIENT | content.ITEM_NO_CONTAINER_NEST)
+    let ex_sack: content.ItemExtras = content.item_extras_empty()
+    ex_sack.flags = content.MITX_FLAG_NO_CONTAINER_NEST | content.MITX_FLAG_NO_REEQUIP_ANIM
+    let _: bool = b.set_item_extras(AA_NS, "travelers_sack", ex_sack)
+    add_plain(mut b, "void_sack", 1u16, content.ITEM_CONSUME_USE_CLIENT | content.ITEM_NO_CONTAINER_NEST)
+    add_plain(mut b, "worm", 64u16, content.ITEM_USE_ON_HOOK)
+    add_plain(mut b, "player_probe", 1u16, content.ITEM_USE_ON_HOOK | content.ITEM_CONSUME_USE_CLIENT)
+    add_plain(mut b, "filter", 1u16, content.ITEM_CONSUME_USE_CLIENT)
+    add_plain(mut b, "item_tag", 64u16, content.ITEM_CONSUME_USE_CLIENT)
+    add_plain(mut b, "water_bowl", 1u16, content.ITEM_CONSUME_USE_CLIENT | content.ITEM_USE_ON_HOOK)
+    let ex_wb: content.ItemExtras = content.item_extras_empty()
+    ex_wb.flags = content.MITX_FLAG_NO_REEQUIP_ANIM
+    let _: bool = b.set_item_extras(AA_NS, "water_bowl", ex_wb)
+    add_plain(mut b, "crate_keeper", 1u16, 0u32)
+
+    // 6 Lenses
+    let lenses: [str; 6] = [
+        "lens_of_color", "lens_of_detonation", "lens_of_certain_death",
+        "lens_of_the_killer", "lens_of_disenchanting", "lens_of_the_miner",
+    ]
+    let li: u64 = 0u64
+    while li < 6u64 {
+        add_plain(mut b, lenses[li], 64u16, 0u32)
+        li += 1u64
+    }
+
+    add_plain(mut b, "laser_wrench", 1u16, content.ITEM_USE_ON_HOOK | content.ITEM_USE_FIRST | content.ITEM_CONSUME_USE_ON_CLIENT)
+    add_plain(mut b, "booklet", 1u16, content.ITEM_CONSUME_USE_CLIENT)
+    add_energy_item(mut b, "ring_of_growth", 1000000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_energy_item(mut b, "ring_of_magnetizing", 200000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_energy_item(mut b, "teleport_staff", 250000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_plain(mut b, "wings_of_the_bats", 1u16, 0u32)
+
+    // 16 Drills
+    let drills: [str; 16] = [
+        "drill_light_blue", "drill_black", "drill_blue", "drill_brown",
+        "drill_cyan", "drill_gray", "drill_green", "drill_light_gray",
+        "drill_lime", "drill_magenta", "drill_orange", "drill_pink",
+        "drill_purple", "drill_red", "drill_white", "drill_yellow",
+    ]
+    let di: u64 = 0u64
+    while di < 16u64 {
+        add_drill(mut b, drills[di])
+        di += 1u64
+    }
+
+    // 5 Batteries
+    add_energy_item(mut b, "single_battery", 200000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_energy_item(mut b, "double_battery", 350000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_energy_item(mut b, "triple_battery", 600000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_energy_item(mut b, "quadruple_battery", 1000000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+    add_energy_item(mut b, "quintuple_battery", 2000000u32, content.ITEM_CONSUME_USE_CLIENT, content.BAR_VIS_ALWAYS)
+
+    // 9 Drill Upgrades
+    let upgs: [str; 8] = [
+        "drill_upgrade_speed", "drill_upgrade_speed_ii", "drill_upgrade_speed_iii",
+        "drill_upgrade_silk_touch", "drill_upgrade_fortune", "drill_upgrade_fortune_ii",
+        "drill_upgrade_three_by_three", "drill_upgrade_five_by_five",
+    ]
+    let ui_i: u64 = 0u64
+    while ui_i < 8u64 {
+        add_plain(mut b, upgs[ui_i], 1u16, 0u32)
+        ui_i += 1u64
+    }
+    add_plain(mut b, "drill_upgrade_block_placing", 1u16, content.ITEM_CONSUME_USE_CLIENT)
+
+    add_plain(mut b, "phantom_connector", 1u16, content.ITEM_USE_ON_HOOK | content.ITEM_USE_FIRST | content.ITEM_CONSUME_USE_ON_CLIENT)
+    add_plain(mut b, "crafter_on_a_stick", 1u16, content.ITEM_CONSUME_USE_CLIENT)
+    add_plain(mut b, "solidified_experience", 64u16, content.ITEM_CONSUME_USE_CLIENT)
+
+    add_plain(mut b, "leaf_blower", 1u16, content.ITEM_CONSUME_USE_CLIENT)
+    let ex_lb: content.ItemExtras = content.item_extras_empty()
+    ex_lb.continuous_use_ticks = 72000u32
+    ex_lb.use_anim = content.USE_ANIM_BOW
+    let _: bool = b.set_item_extras(AA_NS, "leaf_blower", ex_lb)
+
+    add_plain(mut b, "advanced_leaf_blower", 1u16, content.ITEM_CONSUME_USE_CLIENT)
+    let ex_alb: content.ItemExtras = content.item_extras_empty()
+    ex_alb.continuous_use_ticks = 72000u32
+    ex_alb.use_anim = content.USE_ANIM_BOW
+    let _: bool = b.set_item_extras(AA_NS, "advanced_leaf_blower", ex_alb)
+
+    // 4 Seeds
+    add_seed(mut b, "coffee_beans", "actuallyadditions:coffee", content.COMPOST_BPS_MEDIUM)
+    add_seed(mut b, "rice_seeds", "actuallyadditions:rice", content.COMPOST_BPS_LOW)
+    add_seed(mut b, "canola_seeds", "actuallyadditions:canola", content.COMPOST_BPS_LOW)
+    add_seed(mut b, "flax_seeds", "actuallyadditions:flax", content.COMPOST_BPS_MEDIUM)
+
+    // 6 AIOTs (durability = tier.uses * 4, attack = 4 + bonus, speed = -2.0)
+    add_aiot(mut b, "wooden_aiot", 59u32, 0.0f32, 2.0f32, 0u8, 15u16, "#minecraft:planks", false)
+    add_aiot(mut b, "stone_aiot", 131u32, 1.0f32, 4.0f32, 1u8, 5u16, "#minecraft:stone_tool_materials", false)
+    add_aiot(mut b, "iron_aiot", 250u32, 2.0f32, 6.0f32, 2u8, 14u16, "minecraft:iron_ingot", false)
+    add_aiot(mut b, "gold_aiot", 32u32, 0.0f32, 12.0f32, 0u8, 22u16, "minecraft:gold_ingot", false)
+    add_aiot(mut b, "diamond_aiot", 1561u32, 3.0f32, 8.0f32, 3u8, 10u16, "minecraft:diamond", false)
+    add_aiot(mut b, "netherite_aiot", 2031u32, 4.0f32, 9.0f32, 4u8, 15u16, "minecraft:netherite_ingot", true)
+
+    // 4 Banner Patterns (DataComponents.PROVIDES_BANNER_PATTERNS awaits GAP-ART-03)
+    add_plain(mut b, "drill_pattern", 1u16, 0u32)
+    add_plain(mut b, "leaf_blo_pattern", 1u16, 0u32)
+    add_plain(mut b, "phan_con_pattern", 1u16, 0u32)
+    add_plain(mut b, "book_pattern", 1u16, 0u32)
+}
+
+/// Registers all Actually Additions blocks, fluids, items, entity, sounds, tab, and keybind.
+pub fn register_content(mut pack: content.ContentPackBuilder) {
+    pack.add_creative_tab_with_icon(
+        AA_NS, AA_TAB_PATH, "itemGroup.actuallyadditions",
+        content.CreativeTabDef {
+            id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+            title_off: 0u32, title_len: 0u32,
+            icon_item_id: content.CREATIVE_TAB_ICON_NONE,
+            sort_order: 0u16, flags: 0u16,
+        },
+        AA_NS, "booklet",
+    )
+
+    register_blocks(mut pack)
+    register_aa_shapes(mut pack)
+    register_items(mut pack)
+
+    // 4 Oil Fluids + paired MarrowLiquidBlocks + 4 Oil Buckets
+    add_oil_fluid(
+        mut pack, "canola_oil", "canola_oil_bucket",
+        "actuallyadditions:block/fluid/canola_oil_still",
+        "actuallyadditions:block/fluid/canola_oil_flowing",
+        0xF4CF_2EC0u32,
+    )
+    add_oil_fluid(
+        mut pack, "refined_canola_oil", "refined_canola_oil_bucket",
+        "actuallyadditions:block/fluid/refined_canola_oil_still",
+        "actuallyadditions:block/fluid/refined_canola_oil_flowing",
+        0x5A4D_11C0u32,
+    )
+    add_oil_fluid(
+        mut pack, "crystallized_oil", "crystallized_oil_bucket",
+        "actuallyadditions:block/fluid/crystallized_oil_still",
+        "actuallyadditions:block/fluid/crystallized_oil_flowing",
+        0x953C_1CC0u32,
+    )
+    add_oil_fluid(
+        mut pack, "empowered_oil", "empowered_oil_bucket",
+        "actuallyadditions:block/fluid/empowered_oil_still",
+        "actuallyadditions:block/fluid/empowered_oil_flowing",
+        0xF42E_3FC0u32,
+    )
+
+    // 1 Non-living entity: actuallyadditions:worm
+    pack.add_entity(AA_NS, "worm", content.EntityDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        width: 0.5f32, height: 0.25f32, eye_height: 0.1f32,
+        max_hp: 1.0f32, move_speed: 0.0f32, attack_dmg: 0.0f32, armor: 0.0f32,
+        tracking_range: 64u16, update_interval: 20u8,
+        spawn_group: content.SPAWN_MISC,
+        flags: content.ENT_NON_LIVING | content.ENT_NO_GRAVITY | content.ENT_NO_PHYSICS
+            | content.ENT_INVULNERABLE | content.ENT_SAVEABLE | content.ENT_SUMMONABLE,
+        model_id: 0u32,
+    })
+
+    // 1 Damage type (actuallyadditions:atomicreconstructor, bypasses_armor via datapack tag)
+    pack.add_damage_type(AA_NS, "atomicreconstructor", content.DamageTypeDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        exhaustion: 0.0f32, scaling: content.DMG_SCALE_WHEN_LIVING, effects: 0u8, flags: 0u32,
+    })
+
+    // 5 Sound events
+    add_sound_ev(mut pack, "coffee_machine")
+    add_sound_ev(mut pack, "crusher")
+    add_sound_ev(mut pack, "duh_duh_duh_duuuh")
+    add_sound_ev(mut pack, "reconstructor")
+    add_sound_ev(mut pack, "villager.work_engineer")
+
+    // 1 Keybind (unbound by default, matches upstream OPEN_CRAFTING_KEY)
+    pack.add_keybind(AA_NS, AA_KB_CRAFTER, "key.actuallyadditions.category", content.KeybindDef {
+        id_hash: 0u64, name_off: 0u32, name_len: 0u32,
+        category_off: 0u32, category_len: 0u32,
+        default_key: 0u16, mod_mask: 0u16,
+        context: content.KEYCTX_INGAME,
+        key_type: content.KEYTYPE_KEYBOARD,
+    })
+}

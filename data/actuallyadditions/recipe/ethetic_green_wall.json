@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "Q": "actuallyadditions:ethetic_green_block"
+  },
+  "pattern": [
+    "QQQ",
+    "QQQ"
+  ],
+  "result": {
+    "id": "actuallyadditions:ethetic_green_wall",
+    "count": 6
+  }
+}

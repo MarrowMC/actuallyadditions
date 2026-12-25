@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:golden_axe",
+    "minecraft:golden_pickaxe",
+    "minecraft:golden_sword",
+    "minecraft:golden_shovel",
+    "minecraft:golden_hoe"
+  ],
+  "result": {
+    "id": "actuallyadditions:gold_aiot"
+  }
+}

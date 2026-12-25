@@ -1,0 +1,1218 @@
+namespace actuallyadditions
+
+// Canonical identifiers, machine kinds, screen IDs, value types, and zero-alloc
+// classification helpers for Actually Additions (unofficial Marrow port of v1.3.26).
+
+/// Mod ID and Minecraft resource namespace.
+pub const AA_NS: str = "actuallyadditions"
+/// Mod version string.
+pub const AA_VERSION: str = "0.0.1"
+/// Creative tab path (`actuallyadditions:tab`).
+pub const AA_TAB_PATH: str = "tab"
+/// Scoped namespace for the `age` (0..7) crop `MBSP` property.
+pub const AA_PROP_NS_AGE7: str = "actuallyadditions_age7"
+/// Keybind path for opening Crafter on a Stick.
+pub const AA_KB_CRAFTER: str = "crafting_stick_open"
+/// Custom `MCP1` component key for Actually Additions item metadata.
+pub const COMP_KEY_AA_DATA: str = "actuallyadditions:data"
+/// Save-blob key for world state (`xxh64("actuallyadditions:world_v1", 0)`).
+pub const SAVE_KEY_WORLD_STR: str = "actuallyadditions:world_v1"
+/// Network channel name for C2S packets.
+pub const NET_CHAN_STR: str = "actuallyadditions:c2s"
+/// Network channel name for S2C packets.
+pub const NET_S2C_STR: str = "actuallyadditions:s2c"
+
+/// Exact `MCNT` block count (excluding the 4 auto-registered `MarrowLiquidBlock`s).
+pub const AA_BLOCK_DEF_COUNT: u32 = 121u32
+/// Exact `MCNT` fluid count (each also registers a paired `MarrowLiquidBlock`, totaling 125 blocks).
+pub const AA_FLUID_COUNT: u32 = 4u32
+/// Exact `MCNT` item count (117 block items + 110 items + 4 oil buckets).
+pub const AA_ITEM_COUNT: u32 = 231u32
+/// Exact `MCNT` entity count (`actuallyadditions:worm`).
+pub const AA_ENTITY_COUNT: u32 = 1u32
+/// Exact `MCNT` sound event count.
+pub const AA_SOUND_COUNT: u32 = 5u32
+
+/// `FACE_NONE` sentinel matching `prim.FACE_NONE`.
+pub const FACE_NONE: u8 = prim.FACE_NONE
+/// 3D direction index: down (`-Y`).
+pub const DIR_DOWN: u8 = 0u8
+/// 3D direction index: up (`+Y`).
+pub const DIR_UP: u8 = 1u8
+/// 3D direction index: north (`-Z`).
+pub const DIR_NORTH: u8 = 2u8
+/// 3D direction index: south (`+Z`).
+pub const DIR_SOUTH: u8 = 3u8
+/// 3D direction index: west (`-X`).
+pub const DIR_WEST: u8 = 4u8
+/// 3D direction index: east (`+X`).
+pub const DIR_EAST: u8 = 5u8
+
+/// Player offhand slot index in Marrow `player_slot_get`/`set_player_slot`.
+pub const PLAYER_SLOT_OFFHAND: u16 = 40u16
+/// Player helmet armor slot index.
+pub const PLAYER_SLOT_HEAD: u16 = 39u16
+/// Maximum interactive reach squared (blocks^2) for machine GUIs and C2S actions.
+pub const MAX_GUI_REACH_SQ: f64 = 64.0
+/// Solidified Experience value in exact XP points.
+pub const SOLID_XP_AMOUNT: i32 = 8i32
+/// Standard bucket volume in millibuckets.
+pub const BUCKET_MB: i32 = 1000i32
+/// Maximum slots on any single machine node (`farmer` uses 12, `coffee_machine` uses 11).
+pub const MAX_MACHINE_SLOTS: u64 = 12u64
+/// Maximum ghost filter slots on a single `FilterState` (`filter` item uses 24, relay/collector 12, sack 4).
+pub const MAX_FILTER_SLOTS: u64 = 24u64
+/// Traveler's Sack storage slot count (4 rows x 7 cols = 28).
+pub const SACK_SLOT_COUNT: u64 = 28u64
+/// Drill upgrade slot count.
+pub const DRILL_SLOT_COUNT: u64 = 5u64
+/// Maximum recursion depth for Phantomface / Laser Relay `PortBus` forwarding.
+pub const MAX_PORT_DEPTH: u8 = 4u8
+/// Maximum hops / visited nodes in a single Laser Relay BFS network.
+pub const MAX_RELAY_NET_NODES: u64 = 128u64
+/// Default Laser Relay link range in blocks.
+pub const RELAY_RANGE_DEFAULT: i32 = 15i32
+/// Upgraded Laser Relay link range with `laser_upgrade_range`.
+pub const RELAY_RANGE_UPGRADED: i32 = 35i32
+/// Default Phantomface link range in blocks (doubled per stacked `phantom_booster`, up to 3).
+pub const PHANTOM_RANGE_DEFAULT: i32 = 16i32
+/// Default Player Interface range in blocks (doubled per stacked `phantom_booster`, up to 3).
+pub const PLAYER_IFACE_RANGE_DEFAULT: i32 = 32i32
+/// Wings of the Bats maximum flight timer in ticks.
+pub const BAT_WINGS_MAX_FLY_TIME: i32 = 800i32
+/// Maximum connected colored lamps toggled by one `lamp_controller` pulse.
+pub const LAMP_FLOOD_MAX: u64 = 256u64
+
+// Laser relay transfer modes (cycled with relay configurator item, default compass).
+/// Relay accepts and sends.
+pub const RELAY_MODE_BOTH: u8 = 0u8
+/// Relay only outputs to adjacent blocks.
+pub const RELAY_MODE_OUTPUT_ONLY: u8 = 1u8
+/// Relay only accepts input from adjacent blocks.
+pub const RELAY_MODE_INPUT_ONLY: u8 = 2u8
+
+// Laser relay types.
+/// Not a laser relay.
+pub const LASER_NONE: u8 = 0u8
+/// Energy laser relay network.
+pub const LASER_ENERGY: u8 = 1u8
+/// Fluid laser relay network.
+pub const LASER_FLUID: u8 = 2u8
+/// Item laser relay network.
+pub const LASER_ITEM: u8 = 3u8
+
+// Machine kinds (all 45 upstream BlockEntity types).
+/// No machine / invalid.
+pub const MK_NONE: u8 = 0u8
+/// `feeder`
+pub const MK_FEEDER: u8 = 1u8
+/// `crusher`
+pub const MK_CRUSHER: u8 = 2u8
+/// `crusher_double`
+pub const MK_CRUSHER_DOUBLE: u8 = 3u8
+/// `energizer`
+pub const MK_ENERGIZER: u8 = 4u8
+/// `enervator`
+pub const MK_ENERVATOR: u8 = 5u8
+/// `lava_factory_controller`
+pub const MK_LAVA_FACTORY: u8 = 6u8
+/// `canola_press`
+pub const MK_CANOLA_PRESS: u8 = 7u8
+/// `fermenting_barrel`
+pub const MK_FERMENTING_BARREL: u8 = 8u8
+/// `oil_generator`
+pub const MK_OIL_GENERATOR: u8 = 9u8
+/// `coal_generator`
+pub const MK_COAL_GENERATOR: u8 = 10u8
+/// `leaf_generator`
+pub const MK_LEAF_GENERATOR: u8 = 11u8
+/// `xp_solidifier`
+pub const MK_XP_SOLIDIFIER: u8 = 12u8
+/// `breaker`
+pub const MK_BREAKER: u8 = 13u8
+/// `placer`
+pub const MK_PLACER: u8 = 14u8
+/// `dropper`
+pub const MK_DROPPER: u8 = 15u8
+/// `fluid_placer`
+pub const MK_FLUID_PLACER: u8 = 16u8
+/// `fluid_collector`
+pub const MK_FLUID_COLLECTOR: u8 = 17u8
+/// `farmer`
+pub const MK_FARMER: u8 = 18u8
+/// `bio_reactor`
+pub const MK_BIO_REACTOR: u8 = 19u8
+/// `vertical_digger`
+pub const MK_VERTICAL_DIGGER: u8 = 20u8
+/// `atomic_reconstructor`
+pub const MK_RECONSTRUCTOR: u8 = 21u8
+/// `ranged_collector`
+pub const MK_RANGED_COLLECTOR: u8 = 22u8
+/// `long_range_breaker`
+pub const MK_LONG_RANGE_BREAKER: u8 = 23u8
+/// `coffee_machine`
+pub const MK_COFFEE_MACHINE: u8 = 24u8
+/// `powered_furnace`
+pub const MK_POWERED_FURNACE: u8 = 25u8
+/// `empowerer`
+pub const MK_EMPOWERER: u8 = 26u8
+/// `display_stand`
+pub const MK_DISPLAY_STAND: u8 = 27u8
+/// `player_interface`
+pub const MK_PLAYER_INTERFACE: u8 = 28u8
+/// `item_interface`
+pub const MK_ITEM_INTERFACE: u8 = 29u8
+/// `hopping_item_interface`
+pub const MK_HOPPING_ITEM_INTERFACE: u8 = 30u8
+/// `phantom_itemface`
+pub const MK_PHANTOM_ITEMFACE: u8 = 31u8
+/// `phantom_placer`
+pub const MK_PHANTOM_PLACER: u8 = 32u8
+/// `phantom_liquiface`
+pub const MK_PHANTOM_LIQUIFACE: u8 = 33u8
+/// `phantom_energyface`
+pub const MK_PHANTOM_ENERGYFACE: u8 = 34u8
+/// `phantom_redstoneface`
+pub const MK_PHANTOM_REDSTONEFACE: u8 = 35u8
+/// `phantom_breaker`
+pub const MK_PHANTOM_BREAKER: u8 = 36u8
+/// `battery_box`
+pub const MK_BATTERY_BOX: u8 = 37u8
+/// `firework_box`
+pub const MK_FIREWORK_BOX: u8 = 38u8
+/// `shock_suppressor`
+pub const MK_SHOCK_SUPPRESSOR: u8 = 39u8
+/// `heat_collector`
+pub const MK_HEAT_COLLECTOR: u8 = 40u8
+/// `laser_relay`
+pub const MK_RELAY_ENERGY: u8 = 41u8
+/// `laser_relay_advanced`
+pub const MK_RELAY_ENERGY_ADV: u8 = 42u8
+/// `laser_relay_extreme`
+pub const MK_RELAY_ENERGY_EXT: u8 = 43u8
+/// `laser_relay_fluids`
+pub const MK_RELAY_FLUID: u8 = 44u8
+/// `laser_relay_item`
+pub const MK_RELAY_ITEM: u8 = 45u8
+/// `laser_relay_item_advanced`
+pub const MK_RELAY_ITEM_ADV: u8 = 46u8
+/// Highest valid `MK_*` discriminant.
+pub const MK_MAX: u8 = 46u8
+
+// Screen IDs (session-only, never persisted).
+/// No screen open.
+pub const SCR_NONE: u16 = 0u16
+/// Block-backed machine container screen (dispatches on `MachineNode.kind`).
+pub const SCR_MACHINE: u16 = 1u16
+/// `travelers_sack` 28-slot + 4-filter screen.
+pub const SCR_SACK: u16 = 2u16
+/// `void_sack` 4-filter screen.
+pub const SCR_VOID_SACK: u16 = 3u16
+/// `drill_*` 5-slot upgrade screen.
+pub const SCR_DRILL: u16 = 4u16
+/// `filter` 24-slot ghost filter screen.
+pub const SCR_FILTER: u16 = 5u16
+/// `item_tag` tag-editor screen.
+pub const SCR_ITEM_TAG: u16 = 6u16
+/// Local mod configuration screen (`OPEN_CONFIG` and `/actuallyadditions config`).
+pub const SCR_CONFIG: u16 = 7u16
+
+// Drill upgrade bitmask.
+/// `drill_upgrade_speed`
+pub const DU_SPEED_1: u16 = 1u16 << 0u16
+/// `drill_upgrade_speed_ii`
+pub const DU_SPEED_2: u16 = 1u16 << 1u16
+/// `drill_upgrade_speed_iii`
+pub const DU_SPEED_3: u16 = 1u16 << 2u16
+/// `drill_upgrade_silk_touch`
+pub const DU_SILK: u16 = 1u16 << 3u16
+/// `drill_upgrade_fortune`
+pub const DU_FORTUNE_1: u16 = 1u16 << 4u16
+/// `drill_upgrade_fortune_ii`
+pub const DU_FORTUNE_2: u16 = 1u16 << 5u16
+/// `drill_upgrade_three_by_three`
+pub const DU_3X3: u16 = 1u16 << 6u16
+/// `drill_upgrade_five_by_five`
+pub const DU_5X5: u16 = 1u16 << 7u16
+/// `drill_upgrade_block_placing`
+pub const DU_PLACER: u16 = 1u16 << 8u16
+
+// FilterSettings flags bitmask (matches upstream `FilterSettings`).
+/// Whitelist when set, blacklist when clear.
+pub const FLT_WHITELIST: u8 = 1u8 << 0u8
+/// Match by namespace/mod.
+pub const FLT_RESPECT_MOD: u8 = 1u8 << 1u8
+/// Match durability damage.
+pub const FLT_MATCH_DAMAGE: u8 = 1u8 << 2u8
+/// Match exact component `meta_id`.
+pub const FLT_MATCH_NBT: u8 = 1u8 << 3u8
+
+/// Dimension-qualified integer block coordinate.
+@derive(Copy, Eq)
+pub struct BlockCoord {
+    /// Dimension ID.
+    pub dim: i32
+    /// Block X.
+    pub x: i32
+    /// Block Y.
+    pub y: i32
+    /// Block Z.
+    pub z: i32
+}
+
+/// Compact item stack stored inside machines, sessions, and filter slots.
+@derive(Copy, Eq)
+pub struct AaStack {
+    /// Canonical `xxh64("ns:path", 0)` (`0` when empty).
+    pub item_hash: u64
+    /// Item count (`0` when empty).
+    pub count: i32
+    /// Interned `MCP1` `meta_id` (`0` when empty patch).
+    pub meta_id: u32
+}
+
+/// Compact single-fluid tank.
+@derive(Copy, Eq)
+pub struct AaTank {
+    /// Canonical `xxh64("ns:path", 0)` fluid ID (`0` when empty).
+    pub fluid_hash: u64
+    /// Stored millibuckets (`0..=cap`).
+    pub amount: i32
+    /// Tank capacity in millibuckets.
+    pub cap: i32
+}
+
+/// Static energy capacity and per-tick transfer rate for an `ItemEnergy` item.
+@derive(Copy, Eq)
+pub struct EnergySpec {
+    /// Maximum stored CF (`0` if not an energy item).
+    pub cap: i32
+    /// Maximum receive/extract CF per tick.
+    pub transfer: i32
+    /// True for `single..quintuple_battery`.
+    pub is_battery: bool
+}
+
+/// Static capability descriptor for one `MK_*` machine kind.
+@derive(Copy, Eq)
+pub struct MachineSpec {
+    /// Number of real inventory slots (`0..=12`).
+    pub slots: u8
+    /// Default energy capacity in CF.
+    pub energy_cap: i32
+    /// Max energy receive per tick in CF.
+    pub max_recv: i32
+    /// Max energy extract per tick in CF.
+    pub max_extract: i32
+    /// Primary fluid tank capacity in mB (`0` if none).
+    pub tank_a_cap: i32
+    /// Secondary fluid tank capacity in mB (`0` if none).
+    pub tank_b_cap: i32
+    /// True when the block exposes a container GUI on right-click.
+    pub has_gui: bool
+    /// True when redstone pulse/deactivation mode can be toggled with a redstone torch.
+    pub redstone_toggle: bool
+    /// True when the block exposes an item `PortBus` endpoint.
+    pub port_item: bool
+    /// True when the block exposes a fluid `PortBus` endpoint.
+    pub port_fluid: bool
+    /// True when the block exposes an energy `PortBus` endpoint.
+    pub port_energy: bool
+    /// True when breaking preserves energy/fluid/pulse_mode on the dropped item.
+    pub keeps_data: bool
+}
+
+/// Ghost-slot filter configuration (shared by Ranged Collector, Advanced Item Relay, Sacks, Filter item).
+@derive(Copy, Eq)
+pub struct FilterState {
+    /// Active slot count (`4`, `12`, or `24`).
+    pub size: u8
+    /// Bitmask of `FLT_*` flags.
+    pub flags: u8
+    /// Ghost item hashes (`0` = empty).
+    pub items: [u64; 24]
+    /// Ghost item `meta_id`s (or `item_tag` hash when `is_tag[i]` is set).
+    pub metas: [u32; 24]
+    /// Optional resolved tag hash when slot holds an `actuallyadditions:item_tag`.
+    pub tags: [u64; 24]
+}
+
+/// Returns a canonical `xxh64("actuallyadditions:<path>", 0)` hash.
+@budget(max_heap_allocs: 0)
+pub fn aa_hash(path: str) -> u64 {
+    content.id_hash(AA_NS, path)
+}
+
+/// Returns a canonical `xxh64("ns:path", 0)` hash.
+@budget(max_heap_allocs: 0)
+pub fn id_h(full: str) -> u64 {
+    prim.id_hash_full(full)
+}
+
+/// Returns an empty `AaStack`.
+@budget(max_heap_allocs: 0)
+pub fn stack_empty() -> AaStack {
+    AaStack { item_hash: 0u64, count: 0i32, meta_id: 0u32 }
+}
+
+/// Constructs a normalized `AaStack` (empty if `item_hash == 0` or `count <= 0`).
+@budget(max_heap_allocs: 0)
+pub fn stack_new(item_hash: u64, count: i32, meta_id: u32) -> AaStack {
+    if item_hash == 0u64 || count <= 0i32 || meta_id == marrow.META_ID_INVALID {
+        return stack_empty()
+    }
+    AaStack { item_hash, count, meta_id }
+}
+
+/// Returns `true` when `s` is empty.
+@budget(max_heap_allocs: 0)
+pub fn stack_is_empty(s: AaStack) -> bool {
+    s.item_hash == 0u64 || s.count <= 0i32
+}
+
+/// Returns `true` when `a` and `b` share the exact same item ID and `meta_id`.
+@budget(max_heap_allocs: 0)
+pub fn stack_same(a: AaStack, b: AaStack) -> bool {
+    !stack_is_empty(a) && !stack_is_empty(b) && a.item_hash == b.item_hash && a.meta_id == b.meta_id
+}
+
+/// Converts `(item_hash, count, meta_id)` into a `marrow.StackHandle`.
+@budget(max_heap_allocs: 0)
+pub fn make_stack_handle(item_hash: u64, count: u32, meta_id: u32) -> marrow.StackHandle {
+    if item_hash == 0u64 || count == 0u32 || meta_id == marrow.META_ID_INVALID {
+        return marrow.stack_handle_empty()
+    }
+    marrow.StackHandle {
+        key: resource.key_from_bits(item_hash),
+        amount: count.to_i64(),
+        aux_val: meta_id.to_u64(),
+    }
+}
+
+/// Converts an `AaStack` into a `marrow.StackHandle`.
+@budget(max_heap_allocs: 0)
+pub fn stack_to_handle(s: AaStack) -> marrow.StackHandle {
+    if stack_is_empty(s) { return marrow.stack_handle_empty() }
+    make_stack_handle(s.item_hash, s.count.to_u32(), s.meta_id)
+}
+
+/// Converts a `marrow.StackHandle` into a normalized `AaStack`.
+@budget(max_heap_allocs: 0)
+pub fn stack_from_handle(sh: marrow.StackHandle) -> AaStack {
+    if marrow.stack_handle_is_empty(sh) || sh.amount <= 0i64 {
+        return stack_empty()
+    }
+    let cnt: i32 = if sh.amount > 99i64 { 99i32 } else { sh.amount.to_i32() }
+    let mid: u32 = (sh.aux_val & 0xFFFF_FFFFu64).to_u32()
+    stack_new(sh.key.bits, cnt, mid)
+}
+
+/// Converts an `AaStack` into a `marrow.ItemView` for GUI slot rendering.
+pub fn stack_to_item_view(s: AaStack) -> marrow.ItemView {
+    if stack_is_empty(s) { return marrow.item_view_empty() }
+    marrow.ItemView {
+        id: "",
+        nbt_hash: s.meta_id.to_u64(),
+        count: s.count.to_u32(),
+        max_damage: 0u32,
+        damage: 0u32,
+        cooldown01: 0.0f32,
+        glint: false,
+        is_fluid: false,
+        key: s.item_hash,
+        count_i64: s.count.to_i64(),
+    }
+}
+
+/// Returns an empty `AaTank` with capacity `cap`.
+@budget(max_heap_allocs: 0)
+pub fn tank_new(cap: i32) -> AaTank {
+    AaTank { fluid_hash: 0u64, amount: 0i32, cap: if cap < 0i32 { 0i32 } else { cap } }
+}
+
+/// Inserts up to `amount` mB of `fluid_hash` into `t`; returns accepted mB.
+@budget(max_heap_allocs: 0)
+pub fn tank_fill(mut t: AaTank, fluid_hash: u64, amount: i32, simulate: bool) -> i32 {
+    if fluid_hash == 0u64 || amount <= 0i32 || t.cap <= 0i32 { return 0i32 }
+    if t.amount > 0i32 && t.fluid_hash != fluid_hash { return 0i32 }
+    let space: i32 = t.cap - t.amount
+    if space <= 0i32 { return 0i32 }
+    let acc: i32 = if amount < space { amount } else { space }
+    if !simulate {
+        t.fluid_hash = fluid_hash
+        t.amount += acc
+    }
+    acc
+}
+
+/// Drains up to `max_amount` mB from `t` (optionally matching `want_fluid` when non-zero); returns drained mB.
+@budget(max_heap_allocs: 0)
+pub fn tank_drain(mut t: AaTank, want_fluid: u64, max_amount: i32, simulate: bool) -> i32 {
+    if t.amount <= 0i32 || max_amount <= 0i32 || t.fluid_hash == 0u64 { return 0i32 }
+    if want_fluid != 0u64 && t.fluid_hash != want_fluid { return 0i32 }
+    let take: i32 = if max_amount < t.amount { max_amount } else { t.amount }
+    if !simulate {
+        t.amount -= take
+        if t.amount <= 0i32 {
+            t.amount = 0i32
+            t.fluid_hash = 0u64
+        }
+    }
+    take
+}
+
+/// Returns an empty `FilterState` with `size` active slots (clamped to `0..=24`).
+@budget(max_heap_allocs: 0)
+pub fn filter_new(size: u8, whitelist: bool) -> FilterState {
+    let sz: u8 = if size > 24u8 { 24u8 } else { size }
+    FilterState {
+        size: sz,
+        flags: if whitelist { FLT_WHITELIST } else { 0u8 },
+        items: [0u64; 24],
+        metas: [0u32; 24],
+        tags: [0u64; 24],
+    }
+}
+
+/// Evaluates `f` against `(item_hash, meta_id)` with optional live tag checks.
+@budget(max_heap_allocs: 0)
+pub fn filter_matches(f: FilterState, item_hash: u64, meta_id: u32) -> bool needs { marrow.Data } {
+    if item_hash == 0u64 { return false }
+    let wl: bool = (f.flags & FLT_WHITELIST) != 0u8
+    let match_nbt: bool = (f.flags & FLT_MATCH_NBT) != 0u8
+    let any_slot: bool = false
+    let n: u64 = if f.size.to_u64() > 24u64 { 24u64 } else { f.size.to_u64() }
+    let i: u64 = 0u64
+    while i < n {
+        let fh: u64 = f.items[i]
+        let th: u64 = f.tags[i]
+        if fh != 0u64 || th != 0u64 {
+            any_slot = true
+            let hit: bool = if th != 0u64 {
+                marrow.Data.tag_has(th, resource.ResourceKey { bits: item_hash })
+            } else if fh == item_hash {
+                !match_nbt || f.metas[i] == meta_id
+            } else {
+                false
+            }
+            if hit { return wl }
+        }
+        i += 1u64
+    }
+    if !any_slot { return !wl }
+    !wl
+}
+
+/// Clamps `v` to `[lo, hi]`.
+@budget(max_heap_allocs: 0)
+pub fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32 {
+    if v < lo { lo } else if v > hi { hi } else { v }
+}
+
+/// Deterministic xorshift64* PRNG step (never returns 0 once seeded).
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+pub fn rng_next(mut state: u64) -> u64 {
+    let x: u64 = if state == 0u64 { 0x9E37_79B9_7F4A_7C15u64 } else { state }
+    x = x ^ (x >> 12u64)
+    x = x ^ (x << 25u64)
+    x = x ^ (x >> 27u64)
+    state = x
+    x * 0x2545_F491_4F6C_DD1Du64
+}
+
+/// Returns a uniform-ish integer in `0..bound` (or `0` when `bound == 0`).
+@budget(max_heap_allocs: 0)
+pub fn rng_bound(mut state: u64, bound: u32) -> u32 {
+    if bound <= 1u32 { return 0u32 }
+    (rng_next(mut state) % bound.to_u64()).to_u32()
+}
+
+/// Returns the `(dx, dy, dz)` unit step for a 3D `DIR_*` face.
+@budget(max_heap_allocs: 0)
+pub fn face_offset(face: u8) -> (i32, i32, i32) {
+    if face == DIR_DOWN { return (0i32, -1i32, 0i32) }
+    if face == DIR_UP { return (0i32, 1i32, 0i32) }
+    if face == DIR_NORTH { return (0i32, 0i32, -1i32) }
+    if face == DIR_SOUTH { return (0i32, 0i32, 1i32) }
+    if face == DIR_WEST { return (-1i32, 0i32, 0i32) }
+    if face == DIR_EAST { return (1i32, 0i32, 0i32) }
+    (0i32, 0i32, 0i32)
+}
+
+/// Returns the opposite 3D `DIR_*` face.
+@budget(max_heap_allocs: 0)
+pub fn face_opposite(face: u8) -> u8 {
+    if face == DIR_DOWN { return DIR_UP }
+    if face == DIR_UP { return DIR_DOWN }
+    if face == DIR_NORTH { return DIR_SOUTH }
+    if face == DIR_SOUTH { return DIR_NORTH }
+    if face == DIR_WEST { return DIR_EAST }
+    if face == DIR_EAST { return DIR_WEST }
+    FACE_NONE
+}
+
+/// Steps `c` by `dist` blocks along `face`.
+@budget(max_heap_allocs: 0)
+pub fn coord_step(c: BlockCoord, face: u8, dist: i32) -> BlockCoord {
+    let (dx, dy, dz) = face_offset(face)
+    BlockCoord { dim: c.dim, x: c.x + dx * dist, y: c.y + dy * dist, z: c.z + dz * dist }
+}
+
+/// Squared Euclidean distance between two `BlockCoord`s (returns `i64.MAX` across dimensions).
+@budget(max_heap_allocs: 0)
+pub fn coord_dist_sq(a: BlockCoord, b: BlockCoord) -> i64 {
+    if a.dim != b.dim { return std.i64.MAX }
+    let dx: i64 = (a.x - b.x).to_i64()
+    let dy: i64 = (a.y - b.y).to_i64()
+    let dz: i64 = (a.z - b.z).to_i64()
+    dx * dx + dy * dy + dz * dz
+}
+
+/// Returns the lowercase Minecraft direction name for `face`.
+@budget(max_heap_allocs: 0)
+pub fn face_name(face: u8) -> str {
+    if face == DIR_DOWN { return "down" }
+    if face == DIR_UP { return "up" }
+    if face == DIR_NORTH { return "north" }
+    if face == DIR_SOUTH { return "south" }
+    if face == DIR_WEST { return "west" }
+    "east"
+}
+
+/// Returns the 16 canonical Minecraft dye color names in upstream order.
+@budget(max_heap_allocs: 0)
+pub fn dye_name(idx: u64) -> str {
+    match idx {
+        0u64 => "white",
+        1u64 => "orange",
+        2u64 => "magenta",
+        3u64 => "light_blue",
+        4u64 => "yellow",
+        5u64 => "lime",
+        6u64 => "pink",
+        7u64 => "gray",
+        8u64 => "light_gray",
+        9u64 => "cyan",
+        10u64 => "purple",
+        11u64 => "blue",
+        12u64 => "brown",
+        13u64 => "green",
+        14u64 => "red",
+        _ => "black",
+    }
+}
+
+/// Returns `0..16` dye index for a vanilla `minecraft:<color>_dye` item hash, or `255`.
+@budget(max_heap_allocs: 0)
+pub fn dye_index_for_item(ih: u64) -> u8 {
+    if ih == id_h("minecraft:white_dye") { return 0u8 }
+    if ih == id_h("minecraft:orange_dye") { return 1u8 }
+    if ih == id_h("minecraft:magenta_dye") { return 2u8 }
+    if ih == id_h("minecraft:light_blue_dye") { return 3u8 }
+    if ih == id_h("minecraft:yellow_dye") { return 4u8 }
+    if ih == id_h("minecraft:lime_dye") { return 5u8 }
+    if ih == id_h("minecraft:pink_dye") { return 6u8 }
+    if ih == id_h("minecraft:gray_dye") { return 7u8 }
+    if ih == id_h("minecraft:light_gray_dye") { return 8u8 }
+    if ih == id_h("minecraft:cyan_dye") { return 9u8 }
+    if ih == id_h("minecraft:purple_dye") { return 10u8 }
+    if ih == id_h("minecraft:blue_dye") { return 11u8 }
+    if ih == id_h("minecraft:brown_dye") { return 12u8 }
+    if ih == id_h("minecraft:green_dye") { return 13u8 }
+    if ih == id_h("minecraft:red_dye") { return 14u8 }
+    if ih == id_h("minecraft:black_dye") { return 15u8 }
+    255u8
+}
+
+/// Returns `0..16` lamp color index for `actuallyadditions:lamp_<color>`, or `255`.
+@budget(max_heap_allocs: 0)
+pub fn lamp_index_for_block(bh: u64) -> u8 {
+    if bh == aa_hash("lamp_white") { return 0u8 }
+    if bh == aa_hash("lamp_orange") { return 1u8 }
+    if bh == aa_hash("lamp_magenta") { return 2u8 }
+    if bh == aa_hash("lamp_light_blue") { return 3u8 }
+    if bh == aa_hash("lamp_yellow") { return 4u8 }
+    if bh == aa_hash("lamp_lime") { return 5u8 }
+    if bh == aa_hash("lamp_pink") { return 6u8 }
+    if bh == aa_hash("lamp_gray") { return 7u8 }
+    if bh == aa_hash("lamp_light_gray") { return 8u8 }
+    if bh == aa_hash("lamp_cyan") { return 9u8 }
+    if bh == aa_hash("lamp_purple") { return 10u8 }
+    if bh == aa_hash("lamp_blue") { return 11u8 }
+    if bh == aa_hash("lamp_brown") { return 12u8 }
+    if bh == aa_hash("lamp_green") { return 13u8 }
+    if bh == aa_hash("lamp_red") { return 14u8 }
+    if bh == aa_hash("lamp_black") { return 15u8 }
+    255u8
+}
+
+/// Returns the `MK_*` machine kind for a block ID hash, or `MK_NONE`.
+@budget(max_heap_allocs: 0)
+pub fn machine_kind_for_block(bh: u64) -> u8 {
+    if bh == 0u64 { return MK_NONE }
+    if bh == aa_hash("feeder") { return MK_FEEDER }
+    if bh == aa_hash("crusher") { return MK_CRUSHER }
+    if bh == aa_hash("crusher_double") { return MK_CRUSHER_DOUBLE }
+    if bh == aa_hash("energizer") { return MK_ENERGIZER }
+    if bh == aa_hash("enervator") { return MK_ENERVATOR }
+    if bh == aa_hash("lava_factory_controller") { return MK_LAVA_FACTORY }
+    if bh == aa_hash("canola_press") { return MK_CANOLA_PRESS }
+    if bh == aa_hash("fermenting_barrel") { return MK_FERMENTING_BARREL }
+    if bh == aa_hash("oil_generator") { return MK_OIL_GENERATOR }
+    if bh == aa_hash("coal_generator") { return MK_COAL_GENERATOR }
+    if bh == aa_hash("leaf_generator") { return MK_LEAF_GENERATOR }
+    if bh == aa_hash("xp_solidifier") { return MK_XP_SOLIDIFIER }
+    if bh == aa_hash("breaker") { return MK_BREAKER }
+    if bh == aa_hash("placer") { return MK_PLACER }
+    if bh == aa_hash("dropper") { return MK_DROPPER }
+    if bh == aa_hash("fluid_placer") { return MK_FLUID_PLACER }
+    if bh == aa_hash("fluid_collector") { return MK_FLUID_COLLECTOR }
+    if bh == aa_hash("farmer") { return MK_FARMER }
+    if bh == aa_hash("bio_reactor") { return MK_BIO_REACTOR }
+    if bh == aa_hash("vertical_digger") { return MK_VERTICAL_DIGGER }
+    if bh == aa_hash("atomic_reconstructor") { return MK_RECONSTRUCTOR }
+    if bh == aa_hash("ranged_collector") { return MK_RANGED_COLLECTOR }
+    if bh == aa_hash("long_range_breaker") { return MK_LONG_RANGE_BREAKER }
+    if bh == aa_hash("coffee_machine") { return MK_COFFEE_MACHINE }
+    if bh == aa_hash("powered_furnace") { return MK_POWERED_FURNACE }
+    if bh == aa_hash("empowerer") { return MK_EMPOWERER }
+    if bh == aa_hash("display_stand") { return MK_DISPLAY_STAND }
+    if bh == aa_hash("player_interface") { return MK_PLAYER_INTERFACE }
+    if bh == aa_hash("item_interface") { return MK_ITEM_INTERFACE }
+    if bh == aa_hash("hopping_item_interface") { return MK_HOPPING_ITEM_INTERFACE }
+    if bh == aa_hash("phantom_itemface") { return MK_PHANTOM_ITEMFACE }
+    if bh == aa_hash("phantom_placer") { return MK_PHANTOM_PLACER }
+    if bh == aa_hash("phantom_liquiface") { return MK_PHANTOM_LIQUIFACE }
+    if bh == aa_hash("phantom_energyface") { return MK_PHANTOM_ENERGYFACE }
+    if bh == aa_hash("phantom_redstoneface") { return MK_PHANTOM_REDSTONEFACE }
+    if bh == aa_hash("phantom_breaker") { return MK_PHANTOM_BREAKER }
+    if bh == aa_hash("battery_box") { return MK_BATTERY_BOX }
+    if bh == aa_hash("firework_box") { return MK_FIREWORK_BOX }
+    if bh == aa_hash("shock_suppressor") { return MK_SHOCK_SUPPRESSOR }
+    if bh == aa_hash("heat_collector") { return MK_HEAT_COLLECTOR }
+    if bh == aa_hash("laser_relay") { return MK_RELAY_ENERGY }
+    if bh == aa_hash("laser_relay_advanced") { return MK_RELAY_ENERGY_ADV }
+    if bh == aa_hash("laser_relay_extreme") { return MK_RELAY_ENERGY_EXT }
+    if bh == aa_hash("laser_relay_fluids") { return MK_RELAY_FLUID }
+    if bh == aa_hash("laser_relay_item") { return MK_RELAY_ITEM }
+    if bh == aa_hash("laser_relay_item_advanced") { return MK_RELAY_ITEM_ADV }
+    MK_NONE
+}
+
+/// Returns the block path for a `MK_*` machine kind.
+@budget(max_heap_allocs: 0)
+pub fn machine_path(kind: u8) -> str {
+    match kind {
+        1u8 => "feeder",
+        2u8 => "crusher",
+        3u8 => "crusher_double",
+        4u8 => "energizer",
+        5u8 => "enervator",
+        6u8 => "lava_factory_controller",
+        7u8 => "canola_press",
+        8u8 => "fermenting_barrel",
+        9u8 => "oil_generator",
+        10u8 => "coal_generator",
+        11u8 => "leaf_generator",
+        12u8 => "xp_solidifier",
+        13u8 => "breaker",
+        14u8 => "placer",
+        15u8 => "dropper",
+        16u8 => "fluid_placer",
+        17u8 => "fluid_collector",
+        18u8 => "farmer",
+        19u8 => "bio_reactor",
+        20u8 => "vertical_digger",
+        21u8 => "atomic_reconstructor",
+        22u8 => "ranged_collector",
+        23u8 => "long_range_breaker",
+        24u8 => "coffee_machine",
+        25u8 => "powered_furnace",
+        26u8 => "empowerer",
+        27u8 => "display_stand",
+        28u8 => "player_interface",
+        29u8 => "item_interface",
+        30u8 => "hopping_item_interface",
+        31u8 => "phantom_itemface",
+        32u8 => "phantom_placer",
+        33u8 => "phantom_liquiface",
+        34u8 => "phantom_energyface",
+        35u8 => "phantom_redstoneface",
+        36u8 => "phantom_breaker",
+        37u8 => "battery_box",
+        38u8 => "firework_box",
+        39u8 => "shock_suppressor",
+        40u8 => "heat_collector",
+        41u8 => "laser_relay",
+        42u8 => "laser_relay_advanced",
+        43u8 => "laser_relay_extreme",
+        44u8 => "laser_relay_fluids",
+        45u8 => "laser_relay_item",
+        46u8 => "laser_relay_item_advanced",
+        _ => "",
+    }
+}
+
+/// Returns the English display title for a `MK_*` machine kind.
+@budget(max_heap_allocs: 0)
+pub fn machine_title(kind: u8) -> str {
+    match kind {
+        1u8 => "Feeder",
+        2u8 => "Crusher",
+        3u8 => "Double Crusher",
+        4u8 => "Energizer",
+        5u8 => "Enervator",
+        6u8 => "Lava Factory",
+        7u8 => "Canola Press",
+        8u8 => "Fermenting Barrel",
+        9u8 => "Oil Generator",
+        10u8 => "Coal Generator",
+        11u8 => "Leaf Generator",
+        12u8 => "Experience Solidifier",
+        13u8 => "Auto-Breaker",
+        14u8 => "Auto-Placer",
+        15u8 => "Precision Dropper",
+        16u8 => "Fluid Placer",
+        17u8 => "Fluid Collector",
+        18u8 => "Farmer",
+        19u8 => "Bio Reactor",
+        20u8 => "Vertical Digger",
+        21u8 => "Atomic Reconstructor",
+        22u8 => "Ranged Collector",
+        23u8 => "Long-Range Breaker",
+        24u8 => "Coffee Maker",
+        25u8 => "Powered Furnace",
+        26u8 => "Empowerer",
+        27u8 => "Display Stand",
+        28u8 => "Player Interface",
+        29u8 => "Item Interface",
+        30u8 => "Hopping Item Interface",
+        31u8 => "Phantomface",
+        32u8 => "Phantom Placer",
+        33u8 => "Phantom Liquiface",
+        34u8 => "Phantom Energyface",
+        35u8 => "Phantom Redstoneface",
+        36u8 => "Phantom Breaker",
+        37u8 => "Battery Box",
+        38u8 => "Firework Box",
+        39u8 => "Shock Suppressor",
+        40u8 => "Heat Collector",
+        41u8 => "Energy Laser Relay",
+        42u8 => "Adv. Energy Laser Relay",
+        43u8 => "Extreme Energy Laser Relay",
+        44u8 => "Fluid Laser Relay",
+        45u8 => "Item Laser Relay",
+        46u8 => "Adv. Item Laser Relay",
+        _ => "Actually Additions",
+    }
+}
+
+priv fn ms(slots: u8, ecap: i32, recv: i32, ext: i32, ta: i32, tb: i32, gui: bool, rs: bool, pi: bool, pf: bool, pe: bool, keep: bool) -> MachineSpec {
+    MachineSpec { slots, energy_cap: ecap, max_recv: recv, max_extract: ext, tank_a_cap: ta, tank_b_cap: tb, has_gui: gui, redstone_toggle: rs, port_item: pi, port_fluid: pf, port_energy: pe, keeps_data: keep }
+}
+
+/// Returns the static `MachineSpec` for `kind` (with config overrides applied for reconstructor/oil gen).
+@budget(max_heap_allocs: 0)
+pub fn machine_spec(kind: u8) -> MachineSpec {
+    match kind {
+        1u8 => ms(1u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, false, true, false, false, false),
+        2u8 => ms(3u8, 60000i32, 100i32, 0i32, 0i32, 0i32, true, false, true, false, true, true),
+        3u8 => ms(6u8, 60000i32, 100i32, 0i32, 0i32, 0i32, true, false, true, false, true, true),
+        4u8 => ms(2u8, 50000i32, 1000i32, 0i32, 0i32, 0i32, true, false, true, false, true, false),
+        5u8 => ms(2u8, 50000i32, 0i32, 1000i32, 0i32, 0i32, true, false, true, false, true, false),
+        6u8 => ms(0u8, 300000i32, 2000i32, 0i32, 0i32, 0i32, false, false, false, false, true, false),
+        7u8 => ms(1u8, 40000i32, 100i32, 0i32, 2000i32, 0i32, true, false, true, true, true, true),
+        8u8 => ms(0u8, 0i32, 0i32, 0i32, 2000i32, 2000i32, true, false, false, true, false, true),
+        9u8 => ms(0u8, 50000i32, 0i32, 500i32, 2000i32, 0i32, true, false, false, true, true, true),
+        10u8 => ms(1u8, 60000i32, 0i32, 80i32, 0i32, 0i32, true, false, true, false, true, true),
+        11u8 => ms(0u8, 35000i32, 0i32, 450i32, 0i32, 0i32, false, false, false, false, true, true),
+        12u8 => ms(2u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, false, true, false, false, false),
+        13u8 => ms(9u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, true, true, false, false, true),
+        14u8 => ms(9u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, true, true, false, false, true),
+        15u8 => ms(9u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, true, true, false, false, true),
+        16u8 => ms(0u8, 0i32, 0i32, 0i32, 8000i32, 0i32, true, true, false, true, false, true),
+        17u8 => ms(0u8, 0i32, 0i32, 0i32, 8000i32, 0i32, true, true, false, true, false, true),
+        18u8 => ms(12u8, 100000i32, 1000i32, 0i32, 0i32, 0i32, true, false, true, false, true, true),
+        19u8 => ms(8u8, 200000i32, 0i32, 800i32, 0i32, 0i32, true, false, true, false, true, false),
+        20u8 => ms(9u8, 200000i32, 2000i32, 0i32, 0i32, 0i32, true, false, true, false, true, false),
+        21u8 => ms(1u8, 300000i32, 5000i32, 0i32, 0i32, 0i32, false, true, true, false, true, true),
+        22u8 => ms(6u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, false, true, false, false, false),
+        23u8 => ms(9u8, 10000i32, 20i32, 0i32, 0i32, 0i32, true, false, true, false, true, false),
+        24u8 => ms(11u8, 300000i32, 250i32, 0i32, 4000i32, 0i32, true, false, true, true, true, true),
+        25u8 => ms(4u8, 30000i32, 150i32, 0i32, 0i32, 0i32, true, false, true, false, true, true),
+        26u8 => ms(1u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, true, false, false, false),
+        27u8 => ms(1u8, 80000i32, 1000i32, 0i32, 0i32, 0i32, false, false, true, false, true, true),
+        28u8 => ms(0u8, 30000i32, 50i32, 0i32, 0i32, 0i32, false, false, true, false, true, false),
+        29u8 => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, true, false, false, false),
+        30u8 => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, true, false, false, false),
+        31u8 => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, true, false, false, false),
+        32u8 => ms(9u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, true, true, false, false, false),
+        33u8 => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, false, true, false, false),
+        34u8 => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, false, false, true, false),
+        35u8 => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, false, false, false, false),
+        36u8 => ms(9u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, true, true, false, false, false),
+        37u8 => ms(1u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, true, false, true, false),
+        38u8 => ms(0u8, 20000i32, 200i32, 0i32, 0i32, 0i32, true, true, false, false, true, false),
+        39u8 => ms(0u8, 300000i32, 400i32, 0i32, 0i32, 0i32, false, false, false, false, true, false),
+        40u8 => ms(0u8, 30000i32, 0i32, 80i32, 0i32, 0i32, false, false, false, false, true, false),
+        41u8 => ms(1u8, 0i32, 1000i32, 1000i32, 0i32, 0i32, false, false, false, false, true, false),
+        42u8 => ms(1u8, 0i32, 10000i32, 10000i32, 0i32, 0i32, false, false, false, false, true, false),
+        43u8 => ms(1u8, 0i32, 100000i32, 100000i32, 0i32, 0i32, false, false, false, false, true, false),
+        44u8 => ms(1u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, false, true, false, false),
+        45u8 => ms(1u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, false, false, false, false),
+        46u8 => ms(1u8, 0i32, 0i32, 0i32, 0i32, 0i32, true, false, false, false, false, false),
+        _ => ms(0u8, 0i32, 0i32, 0i32, 0i32, 0i32, false, false, false, false, false, false),
+    }
+}
+
+/// Returns `true` when `kind` is one of the 6 Phantomface blocks.
+@budget(max_heap_allocs: 0)
+pub fn is_phantom_kind(kind: u8) -> bool {
+    kind >= MK_PHANTOM_ITEMFACE && kind <= MK_PHANTOM_BREAKER
+}
+
+/// Returns the `LASER_*` network type for a relay `kind`, or `LASER_NONE`.
+@budget(max_heap_allocs: 0)
+pub fn laser_type_for_kind(kind: u8) -> u8 {
+    if kind == MK_RELAY_ENERGY || kind == MK_RELAY_ENERGY_ADV || kind == MK_RELAY_ENERGY_EXT {
+        return LASER_ENERGY
+    }
+    if kind == MK_RELAY_FLUID { return LASER_FLUID }
+    if kind == MK_RELAY_ITEM || kind == MK_RELAY_ITEM_ADV { return LASER_ITEM }
+    LASER_NONE
+}
+
+/// Returns `(cap_per_tick, loss_percent)` for an energy laser relay.
+@budget(max_heap_allocs: 0)
+pub fn relay_energy_stats(kind: u8) -> (i32, i32) {
+    if kind == MK_RELAY_ENERGY { return (1000i32, 5i32) }
+    if kind == MK_RELAY_ENERGY_ADV { return (10000i32, 8i32) }
+    if kind == MK_RELAY_ENERGY_EXT { return (100000i32, 10i32) }
+    (0i32, 0i32)
+}
+
+/// Returns `true` when `ih` is one of the 16 colored `drill_*` items.
+@budget(max_heap_allocs: 0)
+pub fn is_drill_item(ih: u64) -> bool {
+    ih == aa_hash("drill_light_blue") || ih == aa_hash("drill_black")
+        || ih == aa_hash("drill_blue") || ih == aa_hash("drill_brown")
+        || ih == aa_hash("drill_cyan") || ih == aa_hash("drill_gray")
+        || ih == aa_hash("drill_green") || ih == aa_hash("drill_light_gray")
+        || ih == aa_hash("drill_lime") || ih == aa_hash("drill_magenta")
+        || ih == aa_hash("drill_orange") || ih == aa_hash("drill_pink")
+        || ih == aa_hash("drill_purple") || ih == aa_hash("drill_red")
+        || ih == aa_hash("drill_white") || ih == aa_hash("drill_yellow")
+}
+
+/// Returns the `DU_*` bit for a drill upgrade item hash, or `0`.
+@budget(max_heap_allocs: 0)
+pub fn drill_upgrade_bit(ih: u64) -> u16 {
+    if ih == aa_hash("drill_upgrade_speed") { return DU_SPEED_1 }
+    if ih == aa_hash("drill_upgrade_speed_ii") { return DU_SPEED_2 }
+    if ih == aa_hash("drill_upgrade_speed_iii") { return DU_SPEED_3 }
+    if ih == aa_hash("drill_upgrade_silk_touch") { return DU_SILK }
+    if ih == aa_hash("drill_upgrade_fortune") { return DU_FORTUNE_1 }
+    if ih == aa_hash("drill_upgrade_fortune_ii") { return DU_FORTUNE_2 }
+    if ih == aa_hash("drill_upgrade_three_by_three") { return DU_3X3 }
+    if ih == aa_hash("drill_upgrade_five_by_five") { return DU_5X5 }
+    if ih == aa_hash("drill_upgrade_block_placing") { return DU_PLACER }
+    0u16
+}
+
+/// Returns `true` when `ih` is one of the 6 AIOT items.
+@budget(max_heap_allocs: 0)
+pub fn is_aiot_item(ih: u64) -> bool {
+    ih == aa_hash("wooden_aiot") || ih == aa_hash("stone_aiot")
+        || ih == aa_hash("iron_aiot") || ih == aa_hash("gold_aiot")
+        || ih == aa_hash("diamond_aiot") || ih == aa_hash("netherite_aiot")
+}
+
+/// Returns `true` when `ih` is one of the 6 Atomic Reconstructor lens items.
+@budget(max_heap_allocs: 0)
+pub fn is_lens_item(ih: u64) -> bool {
+    ih == aa_hash("lens_of_color") || ih == aa_hash("lens_of_detonation")
+        || ih == aa_hash("lens_of_certain_death") || ih == aa_hash("lens_of_the_killer")
+        || ih == aa_hash("lens_of_disenchanting") || ih == aa_hash("lens_of_the_miner")
+}
+
+/// Returns the `EnergySpec` for an `ItemEnergy` item (`cap == 0` if non-energy).
+@budget(max_heap_allocs: 0)
+pub fn energy_spec_for_item(ih: u64) -> EnergySpec {
+    if is_drill_item(ih) { return EnergySpec { cap: 250000i32, transfer: 1000i32, is_battery: false } }
+    if ih == aa_hash("single_battery") { return EnergySpec { cap: 200000i32, transfer: 1000i32, is_battery: true } }
+    if ih == aa_hash("double_battery") { return EnergySpec { cap: 350000i32, transfer: 5000i32, is_battery: true } }
+    if ih == aa_hash("triple_battery") { return EnergySpec { cap: 600000i32, transfer: 10000i32, is_battery: true } }
+    if ih == aa_hash("quadruple_battery") { return EnergySpec { cap: 1000000i32, transfer: 30000i32, is_battery: true } }
+    if ih == aa_hash("quintuple_battery") { return EnergySpec { cap: 2000000i32, transfer: 100000i32, is_battery: true } }
+    if ih == aa_hash("ring_of_magnetizing") { return EnergySpec { cap: 200000i32, transfer: 1000i32, is_battery: false } }
+    if ih == aa_hash("ring_of_growth") { return EnergySpec { cap: 1000000i32, transfer: 2000i32, is_battery: false } }
+    if ih == aa_hash("teleport_staff") { return EnergySpec { cap: 250000i32, transfer: 1000i32, is_battery: false } }
+    if ih == aa_hash("handheld_filler") { return EnergySpec { cap: 500000i32, transfer: 1000i32, is_battery: false } }
+    EnergySpec { cap: 0i32, transfer: 0i32, is_battery: false }
+}
+
+/// Returns the fluid hash contained in a filled bucket item (`0` if not a supported bucket).
+@budget(max_heap_allocs: 0)
+pub fn fluid_for_bucket(ih: u64) -> u64 {
+    if ih == id_h("minecraft:water_bucket") { return id_h("minecraft:water") }
+    if ih == id_h("minecraft:lava_bucket") { return id_h("minecraft:lava") }
+    if ih == aa_hash("canola_oil_bucket") { return aa_hash("canola_oil") }
+    if ih == aa_hash("refined_canola_oil_bucket") { return aa_hash("refined_canola_oil") }
+    if ih == aa_hash("crystallized_oil_bucket") { return aa_hash("crystallized_oil") }
+    if ih == aa_hash("empowered_oil_bucket") { return aa_hash("empowered_oil") }
+    0u64
+}
+
+/// Returns the filled bucket item hash for a fluid hash (`0` if unsupported).
+@budget(max_heap_allocs: 0)
+pub fn bucket_for_fluid(fh: u64) -> u64 {
+    if fh == id_h("minecraft:water") { return id_h("minecraft:water_bucket") }
+    if fh == id_h("minecraft:lava") { return id_h("minecraft:lava_bucket") }
+    if fh == aa_hash("canola_oil") { return aa_hash("canola_oil_bucket") }
+    if fh == aa_hash("refined_canola_oil") { return aa_hash("refined_canola_oil_bucket") }
+    if fh == aa_hash("crystallized_oil") { return aa_hash("crystallized_oil_bucket") }
+    if fh == aa_hash("empowered_oil") { return aa_hash("empowered_oil_bucket") }
+    0u64
+}
+
+/// Returns the default source-block state name for a known fluid hash (`""` if unknown).
+@budget(max_heap_allocs: 0)
+pub fn fluid_block_name(fh: u64) -> str {
+    if fh == id_h("minecraft:water") { return "minecraft:water[level=0]" }
+    if fh == id_h("minecraft:lava") { return "minecraft:lava[level=0]" }
+    if fh == aa_hash("canola_oil") { return "actuallyadditions:canola_oil[level=0]" }
+    if fh == aa_hash("refined_canola_oil") { return "actuallyadditions:refined_canola_oil[level=0]" }
+    if fh == aa_hash("crystallized_oil") { return "actuallyadditions:crystallized_oil[level=0]" }
+    if fh == aa_hash("empowered_oil") { return "actuallyadditions:empowered_oil[level=0]" }
+    ""
+}
+
+/// Returns `true` when `ih` is one of the 4 Actually Additions oil buckets.
+@budget(max_heap_allocs: 0)
+pub fn is_aa_oil_bucket(ih: u64) -> bool {
+    ih == aa_hash("canola_oil_bucket") || ih == aa_hash("refined_canola_oil_bucket")
+        || ih == aa_hash("crystallized_oil_bucket") || ih == aa_hash("empowered_oil_bucket")
+}
+
+/// Returns display RGBA color (`0xRRGGBBAA`) for a fluid gauge.
+@budget(max_heap_allocs: 0)
+pub fn fluid_color_rgba(fh: u64) -> u32 {
+    if fh == aa_hash("canola_oil") { return 0xF4CF_2EFFu32 }
+    if fh == aa_hash("refined_canola_oil") { return 0x7A68_18FFu32 }
+    if fh == aa_hash("crystallized_oil") { return 0xB84A_22FFu32 }
+    if fh == aa_hash("empowered_oil") { return 0xF42E_3FFFu32 }
+    if fh == id_h("minecraft:water") { return 0x3F76_E4FFu32 }
+    if fh == id_h("minecraft:lava") { return 0xE85A_19FFu32 }
+    0x6E8A_9CFFu32
+}
+
+/// Returns a short human-readable fluid name for GUI tooltips.
+@budget(max_heap_allocs: 0)
+pub fn fluid_display_name(fh: u64) -> str {
+    if fh == 0u64 { return "Empty" }
+    if fh == aa_hash("canola_oil") { return "Canola Oil" }
+    if fh == aa_hash("refined_canola_oil") { return "Refined Canola Oil" }
+    if fh == aa_hash("crystallized_oil") { return "Crystallized Oil" }
+    if fh == aa_hash("empowered_oil") { return "Empowered Oil" }
+    if fh == id_h("minecraft:water") { return "Water" }
+    if fh == id_h("minecraft:lava") { return "Lava" }
+    "Fluid"
+}
+
+/// Returns the crop block path for an AA crop block hash (`""` if not an AA crop).
+@budget(max_heap_allocs: 0)
+pub fn crop_path_for_block(bh: u64) -> str {
+    if bh == aa_hash("canola") { return "canola" }
+    if bh == aa_hash("rice") { return "rice" }
+    if bh == aa_hash("flax") { return "flax" }
+    if bh == aa_hash("coffee") { return "coffee" }
+    ""
+}
+
+/// Returns the crop block path for an AA seed item hash (`""` if not an AA seed).
+@budget(max_heap_allocs: 0)
+pub fn crop_path_for_seed(ih: u64) -> str {
+    if ih == aa_hash("canola_seeds") { return "canola" }
+    if ih == aa_hash("rice_seeds") { return "rice" }
+    if ih == aa_hash("flax_seeds") { return "flax" }
+    if ih == aa_hash("coffee_beans") { return "coffee" }
+    ""
+}
+
+/// Returns burn time in ticks for Actually Additions fuels and core vanilla solid fuels.
+/// Arbitrary modded/datapack `DataComponents.COOKING_FUEL` lookup awaits `GAP-AA-04`.
+@budget(max_heap_allocs: 0)
+pub fn known_fuel_burn_ticks(ih: u64) -> i32 {
+    if ih == aa_hash("tiny_coal") || ih == aa_hash("tiny_charcoal") { return 200i32 }
+    if ih == id_h("minecraft:coal") || ih == id_h("minecraft:charcoal") { return 1600i32 }
+    if ih == id_h("minecraft:coal_block") { return 16000i32 }
+    if ih == id_h("minecraft:lava_bucket") { return 20000i32 }
+    if ih == id_h("minecraft:dried_kelp_block") { return 4000i32 }
+    if ih == id_h("minecraft:blaze_rod") { return 2400i32 }
+    if ih == id_h("minecraft:stick") { return 100i32 }
+    if ih == id_h("minecraft:bamboo") { return 50i32 }
+    if ih == id_h("minecraft:scaffolding") { return 50i32 }
+    0i32
+}
+
+/// Computes the exact Drill energy cost per mined block for an upgrade bitmask.
+@budget(max_heap_allocs: 0)
+pub fn drill_energy_per_block(upgrades: u16) -> i32 {
+    let use_cf: i32 = 100i32
+    if (upgrades & DU_SPEED_1) != 0u16 {
+        use_cf += 50i32
+        if (upgrades & DU_SPEED_2) != 0u16 {
+            use_cf += 75i32
+            if (upgrades & DU_SPEED_3) != 0u16 {
+                use_cf += 175i32
+            }
+        }
+    }
+    if (upgrades & DU_SILK) != 0u16 {
+        use_cf += 100i32
+    } else if (upgrades & DU_FORTUNE_1) != 0u16 {
+        use_cf += 40i32
+        if (upgrades & DU_FORTUNE_2) != 0u16 {
+            use_cf += 80i32
+        }
+    }
+    if (upgrades & DU_3X3) != 0u16 {
+        use_cf += 10i32
+        if (upgrades & DU_5X5) != 0u16 {
+            use_cf += 30i32
+        }
+    }
+    use_cf
+}
+
+/// Computes the Drill mining speed multiplier for an upgrade bitmask when powered.
+@budget(max_heap_allocs: 0)
+pub fn drill_mining_speed(upgrades: u16) -> f32 {
+    let spd: f32 = 8.0f32
+    if (upgrades & DU_SPEED_1) != 0u16 {
+        spd += 2.0f32
+        if (upgrades & DU_SPEED_2) != 0u16 {
+            spd += 4.0f32
+            if (upgrades & DU_SPEED_3) != 0u16 {
+                spd += 12.0f32
+            }
+        }
+    }
+    if (upgrades & DU_3X3) != 0u16 {
+        spd = spd * 0.65f32
+        if (upgrades & DU_5X5) != 0u16 {
+            spd = spd * 0.65f32
+        }
+    }
+    spd
+}
+
+/// Computes the Drill AoE half-radius (`0` = 1x1, `1` = 3x3, `2` = 5x5).
+@budget(max_heap_allocs: 0)
+pub fn drill_aoe_radius(upgrades: u16) -> i32 {
+    if (upgrades & DU_3X3) == 0u16 { return 0i32 }
+    if (upgrades & DU_5X5) != 0u16 { return 2i32 }
+    1i32
+}
+
+/// Returns the Bio Reactor `(produce_per_tick, max_burn_time)` for `1..=8` distinct item types.
+@budget(max_heap_allocs: 0)
+pub fn bio_reactor_stats(types: i32) -> (i32, i32) {
+    let n: i32 = clamp_i32(types, 0i32, 8i32)
+    if n <= 0i32 { return (0i32, 0i32) }
+    let prod: i32 = (n * 2i32) * (n * 2i32)
+    // floor(1.8^n) for n = 1..8: 1, 3, 5, 10, 18, 34, 61, 110
+    let sub: i32 = match n {
+        1i32 => 1i32,
+        2i32 => 3i32,
+        3i32 => 5i32,
+        4i32 => 10i32,
+        5i32 => 18i32,
+        6i32 => 34i32,
+        7i32 => 61i32,
+        _ => 110i32,
+    }
+    (prod, 200i32 - sub)
+}
+
+/// Computes `0..=13` item fill-bar width (overflow-safe).
+@budget(max_heap_allocs: 0)
+pub fn energy_bar_width(energy: i32, cap: i32) -> u8 {
+    if cap <= 0i32 || energy <= 0i32 { return 0u8 }
+    if energy >= cap { return 13u8 }
+    let w: i64 = (13i64 * energy.to_i64() + (cap.to_i64() / 2i64)) / cap.to_i64()
+    if w < 0i64 { 0u8 } else if w > 13i64 { 13u8 } else { w.to_u8() }
+}
+
+/// Computes `0x00RRGGBB` red-to-green HSV bar color matching `Mth.hsvToRgb(ratio / 3, 1, 1)`.
+@budget(max_heap_allocs: 0)
+pub fn energy_bar_rgb(energy: i32, cap: i32) -> u32 {
+    if cap <= 0i32 || energy <= 0i32 { return 0x00FF_0000u32 }
+    if energy >= cap { return 0x0000_FF00u32 }
+    let t: i64 = (energy.to_i64() * 510i64) / cap.to_i64()
+    if t <= 255i64 {
+        let g: u32 = t.to_u32()
+        0x00FF_0000u32 | (g << 8u32)
+    } else {
+        let r: u32 = (510i64 - t).to_u32()
+        (r << 16u32) | 0x0000_FF00u32
+    }
+}
+
+/// Returns the lens beam RGB color (`0x00RRGGBB`) and max range for `lens_hash`.
+@budget(max_heap_allocs: 0)
+pub fn lens_color_and_range(lens_hash: u64, tick: u64) -> (u32, i32) {
+    if lens_hash == aa_hash("lens_of_color") {
+        let cols: [u32; 12] = [
+            0x9E2B27u32, 0xEA7E35u32, 0xC2B41Cu32, 0x39BA2Eu32,
+            0x364B18u32, 0x6387D2u32, 0x267191u32, 0x253293u32,
+            0x7E34BFu32, 0xBE49C9u32, 0xD98199u32, 0x56331Cu32,
+        ]
+        return (cols[tick % 12u64], 10i32)
+    }
+    if lens_hash == aa_hash("lens_of_detonation") { return (0x9E2B27u32, 30i32) }
+    if lens_hash == aa_hash("lens_of_certain_death") { return (0xBCDEFFu32, 15i32) }
+    if lens_hash == aa_hash("lens_of_the_killer") { return (0xBCDEFFu32, 15i32) }
+    if lens_hash == aa_hash("lens_of_disenchanting") { return (0xEBADFFu32, 5i32) }
+    if lens_hash == aa_hash("lens_of_the_miner") { return (0x4C4C4Cu32, 10i32) }
+    (0x1B6FFFu32, 10i32)
+}
+
+/// Formats `val / cap CF` as a short display string.
+pub fn format_cf(val: i32, cap: i32) -> str {
+    "${val} / ${cap} CF"
+}
+
+/// Formats `val / cap mB` as a short display string.
+pub fn format_mb(val: i32, cap: i32) -> str {
+    "${val} / ${cap} mB"
+}
+
+/// Returns `true` when `ih` is a known `actuallyadditions` item (for first-craft booklet grant).
+@budget(max_heap_allocs: 0)
+pub fn is_aa_craftable_sample(ih: u64) -> bool {
+    ih != 0u64 && ih != aa_hash("booklet") && (
+        machine_kind_for_block(ih) != MK_NONE
+        || is_drill_item(ih) || is_aiot_item(ih) || is_lens_item(ih)
+        || energy_spec_for_item(ih).cap > 0i32
+        || ih == aa_hash("wood_casing") || ih == aa_hash("iron_casing")
+        || ih == aa_hash("ender_casing") || ih == aa_hash("lava_factory_casing")
+        || ih == aa_hash("basic_coil") || ih == aa_hash("advanced_coil")
+        || ih == aa_hash("tiny_coal") || ih == aa_hash("tiny_charcoal")
+        || ih == aa_hash("tiny_torch") || ih == aa_hash("laser_wrench")
+        || ih == aa_hash("phantom_connector") || ih == aa_hash("rice_dough")
+        || ih == aa_hash("empty_cup") || ih == aa_hash("ring")
+        || ih == aa_hash("drill_core") || ih == aa_hash("lens")
+        || ih == aa_hash("travelers_sack") || ih == aa_hash("void_sack")
+        || ih == aa_hash("filter") || ih == aa_hash("item_tag")
+        || ih == aa_hash("black_quartz_block") || ih == aa_hash("ethetic_white_block")
+        || ih == aa_hash("ethetic_green_block") || ih == aa_hash("greenhouse_glass")
+        || ih == aa_hash("lamp_controller") || lamp_index_for_block(ih) != 255u8
+        || ih == aa_hash("leaf_blower") || ih == aa_hash("advanced_leaf_blower")
+        || ih == aa_hash("crafter_on_a_stick") || ih == aa_hash("player_probe")
+        || ih == aa_hash("wings_of_the_bats") || ih == aa_hash("engineers_goggles")
+        || ih == aa_hash("engineers_goggles_advanced")
+        || drill_upgrade_bit(ih) != 0u16
+    )
+}

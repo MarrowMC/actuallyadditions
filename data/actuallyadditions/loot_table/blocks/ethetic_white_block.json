@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "actuallyadditions:ethetic_white_block"
+        }
+      ],
+      "rolls": 1
+    }
+  ],
+  "random_sequence": "actuallyadditions:blocks/ethetic_white_block"
+}

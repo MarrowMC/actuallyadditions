@@ -1,0 +1,16 @@
+{
+  "type": "marrow:custom_crafting",
+  "id": "actuallyadditions:tiny_to_coal",
+  "category": "misc",
+  "pattern": [
+    "CCC",
+    "C C",
+    "CCC"
+  ],
+  "key": {
+    "C": "actuallyadditions:tiny_coal"
+  },
+  "result": {
+    "id": "minecraft:coal"
+  }
+}

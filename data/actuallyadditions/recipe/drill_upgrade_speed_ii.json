@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "actuallyadditions:enori_crystal",
+    "R": "minecraft:cake",
+    "S": "minecraft:sugar"
+  },
+  "pattern": [
+    "ISI",
+    "SRS",
+    "ISI"
+  ],
+  "result": {
+    "id": "actuallyadditions:drill_upgrade_speed_ii"
+  }
+}

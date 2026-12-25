@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:coal_generator"
+  ],
+  "result": {
+    "id": "actuallyadditions:coal_generator"
+  }
+}

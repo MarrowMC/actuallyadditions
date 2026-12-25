@@ -1,0 +1,12 @@
+{
+  "type": "actuallyadditions:mining_lens",
+  "ingredient": {
+    "tag": "actuallyadditions:stone_ore_replaceables"
+  },
+  "result": {
+    "count": 1,
+    "id": "mekanism:lead_ore"
+  },
+  "weight": 2000,
+  "optional_mod": "mekanism"
+}

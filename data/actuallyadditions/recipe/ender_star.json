@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:nether_star",
+    "minecraft:dragon_breath",
+    "actuallyadditions:black_quartz",
+    "minecraft:prismarine_shard"
+  ],
+  "result": {
+    "id": "actuallyadditions:ender_star"
+  }
+}

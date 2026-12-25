@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "actuallyadditions:black_quartz",
+    "C": "actuallyadditions:palis_crystal",
+    "D": "minecraft:orange_dye",
+    "G": "minecraft:glowstone"
+  },
+  "pattern": [
+    "GCG",
+    "DBD",
+    "GCG"
+  ],
+  "result": {
+    "id": "actuallyadditions:lamp_orange",
+    "count": 6
+  }
+}

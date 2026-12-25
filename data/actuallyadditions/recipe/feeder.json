@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "actuallyadditions:basic_coil",
+    "C": "actuallyadditions:wood_casing",
+    "G": "minecraft:golden_carrot",
+    "P": "#minecraft:planks"
+  },
+  "pattern": [
+    "PGP",
+    "BCB",
+    "PGP"
+  ],
+  "result": {
+    "id": "actuallyadditions:feeder"
+  }
+}

@@ -1,0 +1,217 @@
+namespace actuallyadditions
+
+// Persistent `.bcfg` configuration matching upstream `CommonConfig` and `ClientConfig`
+// (Ellpeck/ActuallyAdditions v1.3.26). Never stores transient UI/screen state.
+
+/// Complete runtime configuration for Actually Additions.
+pub struct AaConfig {
+    /// `machineSettings.farmerArea` (odd integer >= 1, default 9).
+    pub farmer_area: i32
+    /// `machineSettings.reconstructorPower` (>= 300000, default 300000).
+    pub reconstructor_power: i32
+    /// `machineSettings.oilGeneratorTransfer` (>= 100, default 500).
+    pub oil_generator_transfer: i32
+    /// `machineSettings.minerLensEnergy` (>= 1, default 60000).
+    pub miner_lens_energy: i32
+    /// `machineSettings.laserRelayLoss` (default true).
+    pub laser_relay_loss: bool
+    /// `machineSettings.leafGeneratorCooldown` (>= 1, default 5).
+    pub leaf_generator_cooldown: i32
+    /// `machineSettings.leafGeneratorCPPerLeaf` (>= 1, default 300).
+    pub leaf_generator_cf_per_leaf: i32
+    /// `machineSettings.leafGeneratorArea` (odd >= 1, default 7).
+    pub leaf_generator_area: i32
+    /// `machineSettings.fluidLaserTransferRate` (>= 1, default 10000).
+    pub fluid_laser_transfer_rate: i32
+    /// `worldgenSettings.generateQuartz` (default true).
+    pub generate_quartz: bool
+    /// `worldgenSettings.generateCanola` (default true).
+    pub generate_canola: bool
+    /// `worldgenSettings.generateFlax` (default true).
+    pub generate_flax: bool
+    /// `worldgenSettings.generateCoffee` (default true).
+    pub generate_coffee: bool
+    /// `worldgenSettings.generateRice` (default true).
+    pub generate_rice: bool
+    /// `other.solidXPOrbs` (default false).
+    pub solid_xp_always_orbs: bool
+    /// `other.doBatDrops` (default true).
+    pub do_bat_drops: bool
+    /// `other.doSpiderDrops` (default true).
+    pub do_spider_drops: bool
+    /// `other.tillingWorms` (default true).
+    pub worms: bool
+    /// `other.wormDeathTime` (0 = immortal, default 0, max 10_000_000).
+    pub worms_die_time: i32
+    /// `other.advancedInfo` (default true).
+    pub ctrl_extra_info: bool
+    /// `other.advancedInfoTooltips` (default true).
+    pub ctrl_info_hint: bool
+    /// `other.giveBookletOnFirstCraft` (default true).
+    pub give_booklet_on_first_craft: bool
+    /// `other.villageAndDungeonLoot` (default true).
+    pub dungeon_loot: bool
+    /// `other.waterBowl` (default true).
+    pub water_bowl: bool
+    /// `other.waterBowlSpilling` (default true).
+    pub water_bowl_loss: bool
+    /// `other.tinyCoal` (default true).
+    pub tiny_coal: bool
+    /// `other.noColoredItemNames` (default false).
+    pub no_colored_item_names: bool
+    /// `other.redstoneConfigurator` item ID (default `minecraft:redstone_torch`).
+    pub redstone_configurator: str
+    /// `other.relayConfigurator` item ID (default `minecraft:compass`).
+    pub relay_configurator: str
+    /// `other.farmerConfigurator` item ID (default `minecraft:compass`).
+    pub farmer_configurator: str
+    /// Cached hash of `redstone_configurator`.
+    pub redstone_cfg_hash: u64
+    /// Cached hash of `relay_configurator`.
+    pub relay_cfg_hash: u64
+    /// Cached hash of `farmer_configurator`.
+    pub farmer_cfg_hash: u64
+    /// Client `hideEnergyOverlay` (default false).
+    pub hide_energy_overlay: bool
+}
+
+/// Returns the default `AaConfig` matching upstream `v1.3.26`.
+pub fn config_default() -> AaConfig {
+    AaConfig {
+        farmer_area: 9i32,
+        reconstructor_power: 300000i32,
+        oil_generator_transfer: 500i32,
+        miner_lens_energy: 60000i32,
+        laser_relay_loss: true,
+        leaf_generator_cooldown: 5i32,
+        leaf_generator_cf_per_leaf: 300i32,
+        leaf_generator_area: 7i32,
+        fluid_laser_transfer_rate: 10000i32,
+        generate_quartz: true,
+        generate_canola: true,
+        generate_flax: true,
+        generate_coffee: true,
+        generate_rice: true,
+        solid_xp_always_orbs: false,
+        do_bat_drops: true,
+        do_spider_drops: true,
+        worms: true,
+        worms_die_time: 0i32,
+        ctrl_extra_info: true,
+        ctrl_info_hint: true,
+        give_booklet_on_first_craft: true,
+        dungeon_loot: true,
+        water_bowl: true,
+        water_bowl_loss: true,
+        tiny_coal: true,
+        no_colored_item_names: false,
+        redstone_configurator: "minecraft:redstone_torch",
+        relay_configurator: "minecraft:compass",
+        farmer_configurator: "minecraft:compass",
+        redstone_cfg_hash: id_h("minecraft:redstone_torch"),
+        relay_cfg_hash: id_h("minecraft:compass"),
+        farmer_cfg_hash: id_h("minecraft:compass"),
+        hide_energy_overlay: false,
+    }
+}
+
+priv fn cfg_bool(key: str, def: bool) -> bool needs { marrow.Save } {
+    let raw: str = marrow.Save.cfg_get(key, if def { "true" } else { "false" })
+    let t: str = raw.trim()
+    if t == "true" || t == "1" { return true }
+    if t == "false" || t == "0" { return false }
+    def
+}
+
+priv fn cfg_i32(key: str, def: i32, lo: i32, hi: i32) -> i32 needs { marrow.Save } {
+    let raw: str = marrow.Save.cfg_get(key, "${def}")
+    let parsed: i64 = std.num.parse_i64(raw.trim()) ?? def.to_i64()
+    if parsed < lo.to_i64() { return lo }
+    if parsed > hi.to_i64() { return hi }
+    parsed.to_i32()
+}
+
+priv fn set_bool(key: str, v: bool) needs { marrow.Save } {
+    marrow.Save.cfg_set(key, if v { "true" } else { "false" })
+}
+
+priv fn set_i32(key: str, v: i32) needs { marrow.Save } {
+    marrow.Save.cfg_set(key, "${v}")
+}
+
+/// Loads and clamps `AaConfig` from `marrow.Save`.
+pub fn config_load() -> AaConfig needs { marrow.Save } {
+    let c: AaConfig = config_default()
+    let fa: i32 = cfg_i32("actuallyadditions.farmerArea", 9i32, 1i32, 33i32)
+    c.farmer_area = if (fa % 2i32) == 0i32 { fa + 1i32 } else { fa }
+    c.reconstructor_power = cfg_i32("actuallyadditions.reconstructorPower", 300000i32, 300000i32, 100_000_000i32)
+    c.oil_generator_transfer = cfg_i32("actuallyadditions.oilGeneratorTransfer", 500i32, 100i32, 1_000_000i32)
+    c.miner_lens_energy = cfg_i32("actuallyadditions.minerLensEnergy", 60000i32, 1i32, 100_000_000i32)
+    c.laser_relay_loss = cfg_bool("actuallyadditions.laserRelayLoss", true)
+    c.leaf_generator_cooldown = cfg_i32("actuallyadditions.leafGeneratorCooldown", 5i32, 1i32, 12000i32)
+    c.leaf_generator_cf_per_leaf = cfg_i32("actuallyadditions.leafGeneratorCPPerLeaf", 300i32, 1i32, 1_000_000i32)
+    let la: i32 = cfg_i32("actuallyadditions.leafGeneratorArea", 7i32, 1i32, 15i32)
+    c.leaf_generator_area = if (la % 2i32) == 0i32 { la + 1i32 } else { la }
+    c.fluid_laser_transfer_rate = cfg_i32("actuallyadditions.fluidLaserTransferRate", 10000i32, 1i32, 1_000_000i32)
+    c.generate_quartz = cfg_bool("actuallyadditions.generateQuartz", true)
+    c.generate_canola = cfg_bool("actuallyadditions.generateCanola", true)
+    c.generate_flax = cfg_bool("actuallyadditions.generateFlax", true)
+    c.generate_coffee = cfg_bool("actuallyadditions.generateCoffee", true)
+    c.generate_rice = cfg_bool("actuallyadditions.generateRice", true)
+    c.solid_xp_always_orbs = cfg_bool("actuallyadditions.solidXPOrbs", false)
+    c.do_bat_drops = cfg_bool("actuallyadditions.doBatDrops", true)
+    c.do_spider_drops = cfg_bool("actuallyadditions.doSpiderDrops", true)
+    c.worms = cfg_bool("actuallyadditions.tillingWorms", true)
+    c.worms_die_time = cfg_i32("actuallyadditions.wormDeathTime", 0i32, 0i32, 10_000_000i32)
+    c.ctrl_extra_info = cfg_bool("actuallyadditions.advancedInfo", true)
+    c.ctrl_info_hint = cfg_bool("actuallyadditions.advancedInfoTooltips", true)
+    c.give_booklet_on_first_craft = cfg_bool("actuallyadditions.giveBookletOnFirstCraft", true)
+    c.dungeon_loot = cfg_bool("actuallyadditions.villageAndDungeonLoot", true)
+    c.water_bowl = cfg_bool("actuallyadditions.waterBowl", true)
+    c.water_bowl_loss = cfg_bool("actuallyadditions.waterBowlSpilling", true)
+    c.tiny_coal = cfg_bool("actuallyadditions.tinyCoal", true)
+    c.no_colored_item_names = cfg_bool("actuallyadditions.noColoredItemNames", false)
+    c.redstone_configurator = marrow.Save.cfg_get("actuallyadditions.redstoneConfigurator", "minecraft:redstone_torch")
+    c.relay_configurator = marrow.Save.cfg_get("actuallyadditions.relayConfigurator", "minecraft:compass")
+    c.farmer_configurator = marrow.Save.cfg_get("actuallyadditions.farmerConfigurator", "minecraft:compass")
+    c.redstone_cfg_hash = id_h(c.redstone_configurator)
+    c.relay_cfg_hash = id_h(c.relay_configurator)
+    c.farmer_cfg_hash = id_h(c.farmer_configurator)
+    c.hide_energy_overlay = cfg_bool("actuallyadditions.hideEnergyOverlay", false)
+    c
+}
+
+/// Persists `c` to `marrow.Save`.
+pub fn config_save(c: AaConfig) needs { marrow.Save } {
+    set_i32("actuallyadditions.farmerArea", c.farmer_area)
+    set_i32("actuallyadditions.reconstructorPower", c.reconstructor_power)
+    set_i32("actuallyadditions.oilGeneratorTransfer", c.oil_generator_transfer)
+    set_i32("actuallyadditions.minerLensEnergy", c.miner_lens_energy)
+    set_bool("actuallyadditions.laserRelayLoss", c.laser_relay_loss)
+    set_i32("actuallyadditions.leafGeneratorCooldown", c.leaf_generator_cooldown)
+    set_i32("actuallyadditions.leafGeneratorCPPerLeaf", c.leaf_generator_cf_per_leaf)
+    set_i32("actuallyadditions.leafGeneratorArea", c.leaf_generator_area)
+    set_i32("actuallyadditions.fluidLaserTransferRate", c.fluid_laser_transfer_rate)
+    set_bool("actuallyadditions.generateQuartz", c.generate_quartz)
+    set_bool("actuallyadditions.generateCanola", c.generate_canola)
+    set_bool("actuallyadditions.generateFlax", c.generate_flax)
+    set_bool("actuallyadditions.generateCoffee", c.generate_coffee)
+    set_bool("actuallyadditions.generateRice", c.generate_rice)
+    set_bool("actuallyadditions.solidXPOrbs", c.solid_xp_always_orbs)
+    set_bool("actuallyadditions.doBatDrops", c.do_bat_drops)
+    set_bool("actuallyadditions.doSpiderDrops", c.do_spider_drops)
+    set_bool("actuallyadditions.tillingWorms", c.worms)
+    set_i32("actuallyadditions.wormDeathTime", c.worms_die_time)
+    set_bool("actuallyadditions.advancedInfo", c.ctrl_extra_info)
+    set_bool("actuallyadditions.advancedInfoTooltips", c.ctrl_info_hint)
+    set_bool("actuallyadditions.giveBookletOnFirstCraft", c.give_booklet_on_first_craft)
+    set_bool("actuallyadditions.villageAndDungeonLoot", c.dungeon_loot)
+    set_bool("actuallyadditions.waterBowl", c.water_bowl)
+    set_bool("actuallyadditions.waterBowlSpilling", c.water_bowl_loss)
+    set_bool("actuallyadditions.tinyCoal", c.tiny_coal)
+    set_bool("actuallyadditions.noColoredItemNames", c.no_colored_item_names)
+    marrow.Save.cfg_set("actuallyadditions.redstoneConfigurator", c.redstone_configurator)
+    marrow.Save.cfg_set("actuallyadditions.relayConfigurator", c.relay_configurator)
+    marrow.Save.cfg_set("actuallyadditions.farmerConfigurator", c.farmer_configurator)
+    set_bool("actuallyadditions.hideEnergyOverlay", c.hide_energy_overlay)
+}

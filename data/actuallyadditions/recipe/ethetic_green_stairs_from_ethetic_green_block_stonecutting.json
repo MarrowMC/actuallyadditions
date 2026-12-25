@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": "actuallyadditions:ethetic_green_block",
+  "result": {
+    "id": "actuallyadditions:ethetic_green_stairs"
+  }
+}

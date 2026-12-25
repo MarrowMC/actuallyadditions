@@ -1,0 +1,7 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": "actuallyadditions:smooth_black_quartz_block",
+  "result": {
+    "id": "actuallyadditions:smooth_black_quartz_stair"
+  }
+}

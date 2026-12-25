@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:rice",
+    "actuallyadditions:rice",
+    "actuallyadditions:rice"
+  ],
+  "result": {
+    "id": "actuallyadditions:rice_dough",
+    "count": 2
+  }
+}

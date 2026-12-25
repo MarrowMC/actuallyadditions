@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "R": "actuallyadditions:rice"
+  },
+  "pattern": [
+    "R  ",
+    " R ",
+    "  R"
+  ],
+  "result": {
+    "id": "minecraft:paper",
+    "count": 3
+  }
+}

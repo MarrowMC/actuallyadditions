@@ -1,0 +1,12 @@
+{
+  "type": "actuallyadditions:mining_lens",
+  "ingredient": {
+    "tag": "actuallyadditions:stone_ore_replaceables"
+  },
+  "result": {
+    "count": 1,
+    "id": "elementsofpower:ruby_ore"
+  },
+  "weight": 25,
+  "optional_mod": "elementsofpower"
+}

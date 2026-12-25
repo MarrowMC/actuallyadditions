@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:fermenting_barrel"
+  ],
+  "result": {
+    "id": "actuallyadditions:fermenting_barrel"
+  }
+}

@@ -1,0 +1,134 @@
+namespace actuallyadditions
+
+// `HOOK_ITEM_TOOLTIP` handler for energy, fluids, pulse mode, drill upgrades,
+// stored coordinates, player probe, item tag, coffee effects, sacks, and booklet.
+
+priv fn effect_short_name(eh: u64) -> str {
+    if eh == id_h("minecraft:speed") { return "Speed" }
+    if eh == id_h("minecraft:haste") { return "Haste" }
+    if eh == id_h("minecraft:strength") { return "Strength" }
+    if eh == id_h("minecraft:regeneration") { return "Regeneration" }
+    if eh == id_h("minecraft:resistance") { return "Resistance" }
+    if eh == id_h("minecraft:fire_resistance") { return "Fire Resistance" }
+    if eh == id_h("minecraft:water_breathing") { return "Water Breathing" }
+    if eh == id_h("minecraft:night_vision") { return "Night Vision" }
+    if eh == id_h("minecraft:jump_boost") { return "Jump Boost" }
+    if eh == id_h("minecraft:absorption") { return "Absorption" }
+    if eh == id_h("minecraft:invisibility") { return "Invisibility" }
+    "Effect"
+}
+
+/// Appends Actually Additions tooltip lines for `ctx`.
+pub fn render_item_tooltip(ctx: marrow.TooltipContext) needs { marrow.Ui, marrow.WorldRead } {
+    if ctx.kind != marrow.TOOLTIP_KIND_LINES { return }
+    let ih: u64 = ctx.item_hash
+    let mid: u32 = ctx.meta_id
+    let gray: u32 = 0xAAAA_AAFFu32
+    let gold: u32 = 0xFFAA_00FFu32
+    let green: u32 = 0x55FF_55FFu32
+    let red: u32 = 0xFF55_55FFu32
+    let aqua: u32 = 0x55FF_FFFFu32
+
+    let es: EnergySpec = energy_spec_for_item(ih)
+    if es.cap > 0i32 {
+        let d: AaItemData = read_item_data(mid)
+        let _: bool = marrow.Ui.tooltip_add_line(format_cf(clamp_i32(d.energy, 0i32, es.cap), es.cap), gray, 0u8)
+        if es.is_battery {
+            let on: bool = (d.flags & IDF_ENABLED) != 0u16
+            let _: bool = marrow.Ui.tooltip_add_line(if on { "Charging: Enabled" } else { "Charging: Disabled (Sneak-RMB)" }, if on { green } else { gray }, 0u8)
+        } else if ih == aa_hash("ring_of_magnetizing") {
+            let off: bool = (d.flags & IDF_ENABLED) != 0u16
+            let _: bool = marrow.Ui.tooltip_add_line(if off { "Magnet: Disabled" } else { "Magnet: Enabled (Sneak-RMB)" }, if off { red } else { green }, 0u8)
+        } else if is_drill_item(ih) {
+            let (um, pslot) = read_drill_upgrades(mid)
+            let _: bool = marrow.Ui.tooltip_add_line("Cost: ${drill_energy_per_block(um)} CF/block", gray, 0u8)
+            if (um & DU_5X5) != 0u16 && (um & DU_3X3) != 0u16 {
+                let _: bool = marrow.Ui.tooltip_add_line("Area: 5x5", aqua, 0u8)
+            } else if (um & DU_3X3) != 0u16 {
+                let _: bool = marrow.Ui.tooltip_add_line("Area: 3x3", aqua, 0u8)
+            }
+            if (um & DU_SILK) != 0u16 {
+                let _: bool = marrow.Ui.tooltip_add_line("Upgrade: Silk Touch", aqua, 0u8)
+            } else if (um & DU_FORTUNE_1) != 0u16 {
+                let fl: str = if (um & DU_FORTUNE_2) != 0u16 { "Upgrade: Fortune III" } else { "Upgrade: Fortune I" }
+                let _: bool = marrow.Ui.tooltip_add_line(fl, aqua, 0u8)
+            }
+            if (um & DU_PLACER) != 0u16 && pslot >= 0i32 {
+                let _: bool = marrow.Ui.tooltip_add_line("Placer Slot: ${pslot + 1i32}", aqua, 0u8)
+            }
+            let _: bool = marrow.Ui.tooltip_add_line("Sneak-RMB to configure upgrades", gray, marrow.TOOLTIP_STYLE_ITALIC)
+        } else if ih == aa_hash("handheld_filler") {
+            let sel: str = if d.filler_item != 0u64 { "Block selected" } else { "No block selected (Sneak-RMB)" }
+            let _: bool = marrow.Ui.tooltip_add_line(sel, gray, 0u8)
+        }
+        return
+    }
+
+    let mk: u8 = machine_kind_for_block(ih)
+    if mk != MK_NONE && mid != 0u32 {
+        let sp: MachineSpec = machine_spec(mk)
+        if sp.keeps_data {
+            let d: AaItemData = read_item_data(mid)
+            if sp.energy_cap > 0i32 && d.energy > 0i32 {
+                let _: bool = marrow.Ui.tooltip_add_line(format_cf(d.energy, sp.energy_cap), gray, 0u8)
+            }
+            if d.fluid_a_mb > 0i32 {
+                let _: bool = marrow.Ui.tooltip_add_line("${fluid_display_name(d.fluid_a_hash)}: ${d.fluid_a_mb} mB", aqua, 0u8)
+            }
+            if d.fluid_b_mb > 0i32 {
+                let _: bool = marrow.Ui.tooltip_add_line("${fluid_display_name(d.fluid_b_hash)}: ${d.fluid_b_mb} mB", aqua, 0u8)
+            }
+            if sp.redstone_toggle {
+                let pm: bool = (d.flags & IDF_PULSE_MODE) != 0u16
+                let _: bool = marrow.Ui.tooltip_add_line(if pm { "Redstone: Pulse" } else { "Redstone: Deactivation" }, gray, 0u8)
+            }
+        }
+        return
+    }
+
+    if ih == aa_hash("laser_wrench") || ih == aa_hash("phantom_connector") {
+        let d: AaItemData = read_item_data(mid)
+        if (d.flags & IDF_HAS_POS) != 0u16 {
+            let _: bool = marrow.Ui.tooltip_add_line("Stored: ${d.pos.x}, ${d.pos.y}, ${d.pos.z}", aqua, 0u8)
+        } else {
+            let _: bool = marrow.Ui.tooltip_add_line("Right-click a block to store", gray, 0u8)
+        }
+    } else if ih == aa_hash("drill_upgrade_block_placing") {
+        let d: AaItemData = read_item_data(mid)
+        if d.slot >= 0i32 && d.slot <= 8i32 {
+            let _: bool = marrow.Ui.tooltip_add_line("Places from hotbar slot ${d.slot + 1i32}", aqua, 0u8)
+        } else {
+            let _: bool = marrow.Ui.tooltip_add_line("Right-click to bind current hotbar slot", gray, 0u8)
+        }
+    } else if ih == aa_hash("item_tag") {
+        let d: AaItemData = read_item_data(mid)
+        if !d.text.is_empty() {
+            let _: bool = marrow.Ui.tooltip_add_line("Tag: #${d.text}", gray, 0u8)
+        } else {
+            let _: bool = marrow.Ui.tooltip_add_line("No tag set (RMB to edit)", red, 0u8)
+        }
+    } else if ih == aa_hash("player_probe") {
+        let d: AaItemData = read_item_data(mid)
+        if (d.flags & IDF_HAS_UUID) != 0u16 && !d.text.is_empty() {
+            let _: bool = marrow.Ui.tooltip_add_line("Probing: ${d.text}", gold, 0u8)
+        }
+    } else if ih == aa_hash("travelers_sack") || ih == aa_hash("void_sack") {
+        let d: AaItemData = read_item_data(mid)
+        let ai_on: bool = (d.flags & IDF_AUTO_INSERT) != 0u16
+        let _: bool = marrow.Ui.tooltip_add_line(if ai_on { "Auto-Insert: ON" } else { "Auto-Insert: OFF" }, if ai_on { green } else { gray }, 0u8)
+    } else if ih == aa_hash("coffee_cup") {
+        let d: AaItemData = read_item_data(mid)
+        let i: u64 = 0u64
+        while i < d.coffee_count.to_u64() && i < 8u64 {
+            let ce: CoffeeEffect = d.coffee[i]
+            let nm: str = effect_short_name(ce.effect_hash)
+            let _: bool = marrow.Ui.tooltip_add_line("${nm} ${ce.amplifier.to_i32() + 1i32} (${ce.duration_sec}s)", aqua, 0u8)
+            i += 1u64
+        }
+    } else if ih == aa_hash("booklet") {
+        let _: bool = marrow.Ui.tooltip_add_line("Actually Additions Manual", gray, 0u8)
+        let _: bool = marrow.Ui.tooltip_add_line("Right-click to unlock root advancement", gold, marrow.TOOLTIP_STYLE_ITALIC)
+    } else if ih == aa_hash("solidified_experience") {
+        let _: bool = marrow.Ui.tooltip_add_line("Grants 8 XP (Sneak-RMB for stack)", green, 0u8)
+    }
+}

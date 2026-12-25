@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:diamatine_crystal"
+  ],
+  "result": {
+    "id": "actuallyadditions:diamatine_crystal_shard",
+    "count": 9
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "minecraft:glowstone",
+    "R": "actuallyadditions:empowered_diamatine_crystal_block",
+    "S": "#c:dusts/redstone"
+  },
+  "pattern": [
+    "ISI",
+    "SRS",
+    "ISI"
+  ],
+  "result": {
+    "id": "actuallyadditions:drill_upgrade_fortune"
+  }
+}

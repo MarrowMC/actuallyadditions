@@ -1,0 +1,32 @@
+{
+  "parent": "actuallyadditions:root",
+  "criteria": {
+    "phantom_face": {
+      "conditions": {
+        "items": [
+          {
+            "items": "actuallyadditions:phantom_itemface"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "achievement.actuallyadditions.craftPhantomface.desc"
+    },
+    "icon": {
+      "id": "actuallyadditions:phantom_itemface"
+    },
+    "title": {
+      "translate": "achievement.actuallyadditions.craftPhantomface"
+    }
+  },
+  "requirements": [
+    [
+      "phantom_face"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

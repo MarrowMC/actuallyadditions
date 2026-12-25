@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:canola_seeds",
+    "minecraft:paper"
+  ],
+  "result": {
+    "id": "actuallyadditions:booklet"
+  }
+}

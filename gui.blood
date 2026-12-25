@@ -1,0 +1,610 @@
+namespace actuallyadditions
+
+// Authentic native Minecraft `#C6C6C6` light-stone GUIs via `kit_vanilla` and
+// `marrow.Ui` (integer-snapped pixel grid, 0px radius, recessed wells, crisp
+// energy/fluid gauges, HUD exclusion rects, zero web components) plus the
+// sharp-cornered crosshair HUD overlay and `OPEN_CONFIG` screen.
+
+priv fn snap(v: f32) -> f32 {
+    v.to_i32().to_f32()
+}
+
+priv fn flat_rect(r: marrow.Rect, rgba: u32) needs { marrow.Ui } {
+    marrow.Ui.surface(r, marrow.SurfaceStyle {
+        mode: 0u8,
+        rgba0: rgba,
+        rgba1: rgba,
+        radius_px: 0u8,
+        border_half_px: 0u8,
+        uv: (0u16, 0u16, 0u16, 0u16),
+        aux: (0u8, 0u8, 0u8, 0u8),
+        flags: 0u8,
+    })
+}
+
+priv fn draw_backdrop(vw: f32, vh: f32) needs { marrow.Ui } {
+    marrow.Ui.push_layer(marrow.UiLayer.Bg)
+    flat_rect(marrow.rect(0.0f32, 0.0f32, vw, vh), 0x0000_0099u32)
+    marrow.Ui.pop_layer()
+}
+
+priv fn send_slot_action(chan: u64, screen_id: u16, zone: u8, slot: u16, sa: marrow.SlotAction) needs { marrow.Net } {
+    let (act, arg): (u8, u8) = match sa {
+        .None => return,
+        .PickupAll => (0u8, 0u8),
+        .PlaceAll => (0u8, 0u8),
+        .PickupHalf => (1u8, 0u8),
+        .PlaceOne => (1u8, 0u8),
+        .QuickMove => (2u8, 0u8),
+        .HotbarSwap { bar_slot } => (3u8, bar_slot),
+        .Drop { full_stack } => (4u8, if full_stack { 1u8 } else { 0u8 }),
+        .PickupAllMatching => (5u8, 0u8),
+        .Clone => return,
+        .QuickCraft { .. } => return,
+    }
+    let pkt: [u8; 8] = enc_c2s_slot_click(screen_id, zone, slot, act, arg)
+    let _: bool = marrow.Net.send_server(chan, pkt)
+}
+
+priv fn send_btn(chan: u64, screen_id: u16, btn: u16, val: i32) needs { marrow.Net } {
+    let pkt: [u8; 9] = enc_c2s_button(screen_id, btn, val)
+    let _: bool = marrow.Net.send_server(chan, pkt)
+}
+
+priv fn draw_slot(
+    th: kit_vanilla.VanillaTheme,
+    chan: u64,
+    sid: u16,
+    zone: u8,
+    idx: u16,
+    id_str: str,
+    s: AaStack,
+    flags: u8,
+    x: f32,
+    y: f32,
+    mut hov: AaStack,
+    mx: f32,
+    my: f32,
+) needs { marrow.Ui, marrow.Net } {
+    let r: marrow.Rect = marrow.rect(x, y, 18.0f32, 18.0f32)
+    let sa: marrow.SlotAction = kit_vanilla.mc_slot_sdk(th, id_str, stack_to_item_view(s), flags, r)
+    send_slot_action(chan, sid, zone, idx, sa)
+    if !stack_is_empty(s) && mx >= x && mx < x + 18.0f32 && my >= y && my < y + 18.0f32 {
+        hov = s
+    }
+}
+
+priv fn draw_player_inv(
+    th: kit_vanilla.VanillaTheme,
+    chan: u64,
+    sid: u16,
+    pid: u32,
+    lx: f32,
+    inv_y: f32,
+    locked_slot: u16,
+    mut hov: AaStack,
+    mx: f32,
+    my: f32,
+) needs { marrow.Ui, marrow.WorldRead, marrow.Net } {
+    kit_vanilla.mc_label_sdk(th, "aa_inv_lbl", "Inventory", lx + 8.0f32, inv_y - 11.0f32)
+    let row: u16 = 0u16
+    while row < 3u16 {
+        let col: u16 = 0u16
+        while col < 9u16 {
+            let si: u16 = 9u16 + row * 9u16 + col
+            let s: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, si))
+            let fl: u8 = marrow.SLOT_FLAG_PLAYER_INV | (if si == locked_slot { marrow.SLOT_FLAG_READ_ONLY } else { 0u8 })
+            let sx: f32 = lx + 7.0f32 + col.to_f32() * 18.0f32
+            let sy: f32 = inv_y + row.to_f32() * 18.0f32
+            draw_slot(th, chan, sid, 1u8, si, "aa_pi_${si}", s, fl, sx, sy, mut hov, mx, my)
+            if si == locked_slot {
+                kit_vanilla.mc_slot_overlay_sdk(marrow.rect(sx, sy, 18.0f32, 18.0f32), 0x0000_0066u32)
+            }
+            col += 1u16
+        }
+        row += 1u16
+    }
+    let hb: u16 = 0u16
+    while hb < 9u16 {
+        let s: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, hb))
+        let fl: u8 = marrow.SLOT_FLAG_PLAYER_INV | (if hb == locked_slot { marrow.SLOT_FLAG_READ_ONLY } else { 0u8 })
+        let sx: f32 = lx + 7.0f32 + hb.to_f32() * 18.0f32
+        let sy: f32 = inv_y + 58.0f32
+        draw_slot(th, chan, sid, 1u8, hb, "aa_ph_${hb}", s, fl, sx, sy, mut hov, mx, my)
+        if hb == locked_slot {
+            kit_vanilla.mc_slot_overlay_sdk(marrow.rect(sx, sy, 18.0f32, 18.0f32), 0x0000_0066u32)
+        }
+        hb += 1u16
+    }
+}
+
+priv fn draw_filter_grid(
+    th: kit_vanilla.VanillaTheme,
+    chan: u64,
+    sid: u16,
+    zone: u8,
+    pfx: str,
+    f: FilterState,
+    cols: u16,
+    x0: f32,
+    y0: f32,
+    btn_base: u16,
+    mut hov: AaStack,
+    mx: f32,
+    my: f32,
+) needs { marrow.Ui, marrow.Net } {
+    let n: u16 = f.size.to_u16()
+    let i: u16 = 0u16
+    while i < n {
+        let c: u16 = i % cols
+        let r: u16 = i / cols
+        let gs: AaStack = stack_new(f.items[i.to_u64()], if f.items[i.to_u64()] != 0u64 { 1i32 } else { 0i32 }, f.metas[i.to_u64()])
+        draw_slot(th, chan, sid, zone, i, "${pfx}_${i}", gs, marrow.SLOT_FLAG_GHOST, x0 + c.to_f32() * 18.0f32, y0 + r.to_f32() * 18.0f32, mut hov, mx, my)
+        i += 1u16
+    }
+    let rows: u16 = (n + cols - 1u16) / cols
+    let by: f32 = y0 + rows.to_f32() * 18.0f32 + 2.0f32
+    let wl: bool = (f.flags & FLT_WHITELIST) != 0u8
+    let nbt: bool = (f.flags & FLT_MATCH_NBT) != 0u8
+    if kit_vanilla.mc_button_sdk(th, "${pfx}_wl", if wl { "WL" } else { "BL" }, true, marrow.rect(x0, by, 24.0f32, 14.0f32)) {
+        send_btn(chan, sid, btn_base, 0i32)
+    }
+    if kit_vanilla.mc_button_sdk(th, "${pfx}_nbt", if nbt { "NBT+" } else { "NBT-" }, true, marrow.rect(x0 + 26.0f32, by, 32.0f32, 14.0f32)) {
+        send_btn(chan, sid, btn_base + 1u16, 0i32)
+    }
+}
+
+priv fn draw_3x3(
+    th: kit_vanilla.VanillaTheme,
+    chan: u64,
+    slots: [AaStack; 12],
+    x0: f32,
+    y0: f32,
+    mut hov: AaStack,
+    mx: f32,
+    my: f32,
+) needs { marrow.Ui, marrow.Net } {
+    let i: u16 = 0u16
+    while i < 9u16 {
+        let c: u16 = i % 3u16
+        let r: u16 = i / 3u16
+        draw_slot(th, chan, SCR_MACHINE, 0u8, i, "aa_m_${i}", slots[i.to_u64()], 0u8, x0 + c.to_f32() * 18.0f32, y0 + r.to_f32() * 18.0f32, mut hov, mx, my)
+        i += 1u16
+    }
+}
+
+priv fn draw_carried_and_tooltip(carried: AaStack, hov: AaStack, mx: f32, my: f32) needs { marrow.Ui } {
+    if !stack_is_empty(carried) {
+        marrow.Ui.push_layer(marrow.UiLayer.Drag)
+        marrow.Ui.item("aa_carried", stack_to_item_view(carried), marrow.rect(mx - 8.0f32, my - 8.0f32, 16.0f32, 16.0f32))
+        marrow.Ui.pop_layer()
+    } else if !stack_is_empty(hov) {
+        let empty: [str; 0] = []
+        let _: bool = kit_vanilla.mc_item_tooltip_sdk("aa_hov_tt", hov.item_hash, hov.meta_id, empty, "")
+    }
+}
+
+priv fn render_machine_screen(st: LiveState, idx: u64, pid: u32, vw: f32, vh: f32, mx: f32, my: f32) needs { marrow.Ui, marrow.WorldRead, marrow.Net } {
+    let m: view MachineNode = st.machines[idx]
+    let k: u8 = m.kind
+    let th: kit_vanilla.VanillaTheme = kit_vanilla.VanillaTheme.light()
+    let chan: u64 = st.net_chan
+    let tall: bool = k == MK_COFFEE_MACHINE || k == MK_RANGED_COLLECTOR || k == MK_RELAY_ITEM_ADV || k == MK_FIREWORK_BOX || k == MK_XP_SOLIDIFIER
+    let pw: f32 = if k == MK_RELAY_ITEM_ADV { 196.0f32 } else { 176.0f32 }
+    let ph: f32 = if tall { 204.0f32 } else { 166.0f32 }
+    let lx: f32 = snap((vw - pw) * 0.5f32)
+    let ty: f32 = snap((vh - ph) * 0.5f32)
+    let inv_x: f32 = snap(lx + (pw - 176.0f32) * 0.5f32)
+    let inv_y: f32 = ty + ph - 82.0f32
+
+    draw_backdrop(vw, vh)
+    let panel: marrow.Rect = marrow.rect(lx, ty, pw, ph)
+    marrow.Ui.r#region("aa_panel_excl", panel, true)
+    kit_vanilla.container_panel_sdk(th, "aa_panel", machine_title(k), panel)
+
+    let hov: AaStack = stack_empty()
+    let sp: MachineSpec = machine_spec(k)
+
+    // Energy bar on left for powered machines.
+    if m.energy_cap > 0i32 {
+        kit_vanilla.mc_energy_bar_sdk(th, "aa_ebar", m.energy.to_i64(), m.energy_cap.to_i64(), marrow.rect(lx + 10.0f32, ty + 18.0f32, 14.0f32, 54.0f32))
+    }
+
+    if k == MK_CRUSHER {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_cr_i0", m.slots[0], 0u8, lx + 56.0f32, ty + 35.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_cr_p0", m.prog1.to_f32() / 100.0f32, lx + 80.0f32, ty + 36.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 1u16, "aa_cr_o1", m.slots[1], marrow.SLOT_FLAG_OUTPUT, lx + 112.0f32, ty + 26.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 2u16, "aa_cr_o2", m.slots[2], marrow.SLOT_FLAG_OUTPUT, lx + 112.0f32, ty + 46.0f32, mut hov, mx, my)
+    } else if k == MK_CRUSHER_DOUBLE {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_cd_i0", m.slots[0], 0u8, lx + 42.0f32, ty + 22.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_cd_p0", m.prog1.to_f32() / 150.0f32, lx + 64.0f32, ty + 23.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 1u16, "aa_cd_o1", m.slots[1], marrow.SLOT_FLAG_OUTPUT, lx + 92.0f32, ty + 22.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 2u16, "aa_cd_o2", m.slots[2], marrow.SLOT_FLAG_OUTPUT, lx + 112.0f32, ty + 22.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 3u16, "aa_cd_i1", m.slots[3], 0u8, lx + 42.0f32, ty + 48.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_cd_p1", m.prog2.to_f32() / 150.0f32, lx + 64.0f32, ty + 49.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 4u16, "aa_cd_o3", m.slots[4], marrow.SLOT_FLAG_OUTPUT, lx + 92.0f32, ty + 48.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 5u16, "aa_cd_o4", m.slots[5], marrow.SLOT_FLAG_OUTPUT, lx + 112.0f32, ty + 48.0f32, mut hov, mx, my)
+        if kit_vanilla.mc_button_sdk(th, "aa_cd_sp", if m.auto_split { "S+" } else { "S-" }, true, marrow.rect(lx + 138.0f32, ty + 34.0f32, 26.0f32, 18.0f32)) {
+            send_btn(chan, SCR_MACHINE, 0u16, 0i32)
+        }
+    } else if k == MK_POWERED_FURNACE {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_pf_i0", m.slots[0], 0u8, lx + 48.0f32, ty + 22.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_pf_p0", m.prog1.to_f32() / 80.0f32, lx + 72.0f32, ty + 23.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 1u16, "aa_pf_o0", m.slots[1], marrow.SLOT_FLAG_OUTPUT, lx + 104.0f32, ty + 22.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 2u16, "aa_pf_i1", m.slots[2], 0u8, lx + 48.0f32, ty + 48.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_pf_p1", m.prog2.to_f32() / 80.0f32, lx + 72.0f32, ty + 49.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 3u16, "aa_pf_o1", m.slots[3], marrow.SLOT_FLAG_OUTPUT, lx + 104.0f32, ty + 48.0f32, mut hov, mx, my)
+        if kit_vanilla.mc_button_sdk(th, "aa_pf_sp", if m.auto_split { "S+" } else { "S-" }, true, marrow.rect(lx + 136.0f32, ty + 34.0f32, 26.0f32, 18.0f32)) {
+            send_btn(chan, SCR_MACHINE, 0u16, 0i32)
+        }
+    } else if k == MK_COAL_GENERATOR {
+        let bf: f32 = if m.prog2 > 0i32 { m.prog1.to_f32() / m.prog2.to_f32() } else { 0.0f32 }
+        kit_vanilla.mc_burn_flame_sdk("aa_cg_fl", bf, lx + 81.0f32, ty + 24.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_cg_s0", m.slots[0], 0u8, lx + 79.0f32, ty + 42.0f32, mut hov, mx, my)
+        kit_vanilla.mc_label_sdk(th, "aa_cg_rt", if m.prog1 > 0i32 { "20 CF/t" } else { "0 CF/t" }, lx + 108.0f32, ty + 46.0f32)
+    } else if k == MK_OIL_GENERATOR {
+        kit_vanilla.mc_tank_gauge_sdk(th, "aa_og_ta", fluid_display_name(m.tank_a.fluid_hash), m.tank_a.amount.to_i64(), m.tank_a.cap.to_i64(), fluid_color_rgba(m.tank_a.fluid_hash), true, marrow.rect(lx + 72.0f32, ty + 18.0f32, 18.0f32, 54.0f32))
+        let bf: f32 = if m.prog2 > 0i32 { m.prog1.to_f32() / m.prog2.to_f32() } else { 0.0f32 }
+        kit_vanilla.mc_burn_flame_sdk("aa_og_fl", bf, lx + 42.0f32, ty + 38.0f32)
+        let rt: i32 = if m.prog1 > 0i32 { m.aux1 } else { 0i32 }
+        kit_vanilla.mc_label_sdk(th, "aa_og_rt", "${rt} CF/t", lx + 102.0f32, ty + 36.0f32)
+    } else if k == MK_CANOLA_PRESS {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_cp_s0", m.slots[0], 0u8, lx + 56.0f32, ty + 35.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_cp_p", m.prog1.to_f32() / 30.0f32, lx + 82.0f32, ty + 36.0f32)
+        kit_vanilla.mc_tank_gauge_sdk(th, "aa_cp_ta", fluid_display_name(m.tank_a.fluid_hash), m.tank_a.amount.to_i64(), m.tank_a.cap.to_i64(), fluid_color_rgba(m.tank_a.fluid_hash), true, marrow.rect(lx + 118.0f32, ty + 18.0f32, 18.0f32, 54.0f32))
+    } else if k == MK_FERMENTING_BARREL {
+        kit_vanilla.mc_tank_gauge_sdk(th, "aa_fb_ta", fluid_display_name(m.tank_a.fluid_hash), m.tank_a.amount.to_i64(), m.tank_a.cap.to_i64(), fluid_color_rgba(m.tank_a.fluid_hash), true, marrow.rect(lx + 50.0f32, ty + 18.0f32, 18.0f32, 54.0f32))
+        let mt: f32 = if m.prog2 > 0i32 { m.prog2.to_f32() } else { 100.0f32 }
+        kit_vanilla.mc_progress_arrow_sdk("aa_fb_p", m.prog1.to_f32() / mt, lx + 76.0f32, ty + 36.0f32)
+        kit_vanilla.mc_tank_gauge_sdk(th, "aa_fb_tb", fluid_display_name(m.tank_b.fluid_hash), m.tank_b.amount.to_i64(), m.tank_b.cap.to_i64(), fluid_color_rgba(m.tank_b.fluid_hash), true, marrow.rect(lx + 108.0f32, ty + 18.0f32, 18.0f32, 54.0f32))
+    } else if k == MK_FLUID_COLLECTOR || k == MK_FLUID_PLACER {
+        kit_vanilla.mc_tank_gauge_sdk(th, "aa_fc_ta", fluid_display_name(m.tank_a.fluid_hash), m.tank_a.amount.to_i64(), m.tank_a.cap.to_i64(), fluid_color_rgba(m.tank_a.fluid_hash), true, marrow.rect(lx + 79.0f32, ty + 18.0f32, 18.0f32, 54.0f32))
+        kit_vanilla.mc_label_sdk(th, "aa_fc_lbl", format_mb(m.tank_a.amount, m.tank_a.cap), lx + 104.0f32, ty + 40.0f32)
+    } else if k == MK_BIO_REACTOR {
+        let i: u16 = 0u16
+        while i < 8u16 {
+            let c: u16 = i % 4u16
+            let r: u16 = i / 4u16
+            draw_slot(th, chan, SCR_MACHINE, 0u8, i, "aa_br_${i}", m.slots[i.to_u64()], 0u8, lx + 42.0f32 + c.to_f32() * 18.0f32, ty + 24.0f32 + r.to_f32() * 18.0f32, mut hov, mx, my)
+            i += 1u16
+        }
+        let bf: f32 = if m.prog2 > 0i32 { m.prog1.to_f32() / m.prog2.to_f32() } else { 0.0f32 }
+        kit_vanilla.mc_burn_flame_sdk("aa_br_fl", bf, lx + 128.0f32, ty + 26.0f32)
+        kit_vanilla.mc_label_sdk(th, "aa_br_rt", "${m.aux1} CF/t", lx + 120.0f32, ty + 48.0f32)
+    } else if k == MK_ENERGIZER || k == MK_ENERVATOR {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_en_i", m.slots[0], 0u8, lx + 56.0f32, ty + 35.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_en_p", if !stack_is_empty(m.slots[0]) { 0.5f32 } else { 0.0f32 }, lx + 82.0f32, ty + 36.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 1u16, "aa_en_o", m.slots[1], marrow.SLOT_FLAG_OUTPUT, lx + 114.0f32, ty + 35.0f32, mut hov, mx, my)
+    } else if k == MK_COFFEE_MACHINE {
+        kit_vanilla.mc_tank_gauge_sdk(th, "aa_cm_w", "Water", m.tank_a.amount.to_i64(), m.tank_a.cap.to_i64(), 0x3F76_E4FFu32, true, marrow.rect(lx + 28.0f32, ty + 18.0f32, 14.0f32, 54.0f32))
+        kit_vanilla.mc_progress_bar_sdk(th, "aa_cm_c", m.aux1.to_f32() / 300.0f32, 0x6E42_22FFu32, true, marrow.rect(lx + 46.0f32, ty + 18.0f32, 8.0f32, 54.0f32))
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_cm_b", m.slots[0], 0u8, lx + 58.0f32, ty + 18.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 1u16, "aa_cm_i", m.slots[1], 0u8, lx + 58.0f32, ty + 42.0f32, mut hov, mx, my)
+        kit_vanilla.mc_progress_arrow_sdk("aa_cm_p", m.prog1.to_f32() / 500.0f32, lx + 78.0f32, ty + 43.0f32)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 2u16, "aa_cm_o", m.slots[2], marrow.SLOT_FLAG_OUTPUT, lx + 104.0f32, ty + 42.0f32, mut hov, mx, my)
+        let i: u16 = 0u16
+        while i < 8u16 {
+            draw_slot(th, chan, SCR_MACHINE, 0u8, 3u16 + i, "aa_cm_g${i}", m.slots[(3u16 + i).to_u64()], 0u8, lx + 16.0f32 + i.to_f32() * 18.0f32, ty + 80.0f32, mut hov, mx, my)
+            i += 1u16
+        }
+        kit_vanilla.mc_label_sdk(th, "aa_cm_cl", "Beans: ${m.aux1}/300", lx + 82.0f32, ty + 22.0f32)
+    } else if k == MK_XP_SOLIDIFIER {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_xp_o", m.slots[0], marrow.SLOT_FLAG_OUTPUT, lx + 126.0f32, ty + 28.0f32, mut hov, mx, my)
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 1u16, "aa_xp_i", m.slots[1], 0u8, lx + 126.0f32, ty + 54.0f32, mut hov, mx, my)
+        let lbls: [str; 9] = ["1", "5", "10", "20", "30", "40", "50", "64", "All"]
+        let bi: u16 = 0u16
+        while bi < 9u16 {
+            let c: u16 = bi % 3u16
+            let r: u16 = bi / 3u16
+            if kit_vanilla.mc_button_sdk(th, "aa_xp_b${bi}", lbls[bi.to_u64()], true, marrow.rect(lx + 12.0f32 + c.to_f32() * 34.0f32, ty + 22.0f32 + r.to_f32() * 20.0f32, 30.0f32, 17.0f32)) {
+                send_btn(chan, SCR_MACHINE, bi, 0i32)
+            }
+            bi += 1u16
+        }
+        kit_vanilla.mc_label_sdk(th, "aa_xp_q", "Stored: ${m.aux1} (+${m.aux2}/8 XP)", lx + 12.0f32, ty + 88.0f32)
+    } else if k == MK_RANGED_COLLECTOR {
+        let i: u16 = 0u16
+        while i < 6u16 {
+            let c: u16 = i % 2u16
+            let r: u16 = i / 2u16
+            draw_slot(th, chan, SCR_MACHINE, 0u8, i, "aa_rc_${i}", m.slots[i.to_u64()], 0u8, lx + 12.0f32 + c.to_f32() * 18.0f32, ty + 24.0f32 + r.to_f32() * 18.0f32, mut hov, mx, my)
+            i += 1u16
+        }
+        draw_filter_grid(th, chan, SCR_MACHINE, 2u8, "aa_rcf", m.filter_in, 4u16, lx + 76.0f32, ty + 24.0f32, 10u16, mut hov, mx, my)
+    } else if k == MK_RELAY_ITEM_ADV {
+        kit_vanilla.mc_label_sdk(th, "aa_ri_l1", "Inbound", lx + 12.0f32, ty + 18.0f32)
+        draw_filter_grid(th, chan, SCR_MACHINE, 2u8, "aa_rfi", m.filter_in, 4u16, lx + 12.0f32, ty + 28.0f32, 10u16, mut hov, mx, my)
+        kit_vanilla.mc_label_sdk(th, "aa_ri_l2", "Outbound", lx + 110.0f32, ty + 18.0f32)
+        draw_filter_grid(th, chan, SCR_MACHINE, 3u8, "aa_rfo", m.filter_out, 4u16, lx + 110.0f32, ty + 28.0f32, 20u16, mut hov, mx, my)
+    } else if k == MK_FEEDER {
+        draw_slot(th, chan, SCR_MACHINE, 0u8, 0u16, "aa_fd_s0", m.slots[0], 0u8, lx + 79.0f32, ty + 30.0f32, mut hov, mx, my)
+        kit_vanilla.mc_label_sdk(th, "aa_fd_c", "Animals: ${m.aux1} / 30", lx + 48.0f32, ty + 54.0f32)
+    } else if k == MK_FARMER {
+        let i: u16 = 0u16
+        while i < 6u16 {
+            let c: u16 = i % 2u16
+            let r: u16 = i / 2u16
+            draw_slot(th, chan, SCR_MACHINE, 0u8, i, "aa_fm_i${i}", m.slots[i.to_u64()], 0u8, lx + 44.0f32 + c.to_f32() * 18.0f32, ty + 18.0f32 + r.to_f32() * 18.0f32, mut hov, mx, my)
+            draw_slot(th, chan, SCR_MACHINE, 0u8, 6u16 + i, "aa_fm_o${i}", m.slots[(6u16 + i).to_u64()], marrow.SLOT_FLAG_OUTPUT, lx + 108.0f32 + c.to_f32() * 18.0f32, ty + 18.0f32 + r.to_f32() * 18.0f32, mut hov, mx, my)
+            i += 1u16
+        }
+    } else if k == MK_VERTICAL_DIGGER {
+        draw_3x3(th, chan, m.slots, lx + 44.0f32, ty + 18.0f32, mut hov, mx, my)
+        if kit_vanilla.mc_button_sdk(th, "aa_vd_m", if m.ores_only { "Ores" } else { "All" }, true, marrow.rect(lx + 112.0f32, ty + 24.0f32, 48.0f32, 18.0f32)) {
+            send_btn(chan, SCR_MACHINE, 0u16, 0i32)
+        }
+        kit_vanilla.mc_label_sdk(th, "aa_vd_r", "R: ${m.range}", lx + 114.0f32, ty + 48.0f32)
+    } else if k == MK_FIREWORK_BOX {
+        let fw: FireworkCfg = m.fw
+        kit_vanilla.mc_label_sdk(th, "aa_fw_f", "Flight: ${fw.flight_time}", lx + 34.0f32, ty + 24.0f32)
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_fm", "-", true, marrow.rect(lx + 112.0f32, ty + 20.0f32, 18.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 1u16, -1i32) }
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_fp", "+", true, marrow.rect(lx + 132.0f32, ty + 20.0f32, 18.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 1u16, 1i32) }
+        kit_vanilla.mc_label_sdk(th, "aa_fw_a", "Area: ${fw.area}", lx + 34.0f32, ty + 44.0f32)
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_am", "-", true, marrow.rect(lx + 112.0f32, ty + 40.0f32, 18.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 2u16, -1i32) }
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_ap", "+", true, marrow.rect(lx + 132.0f32, ty + 40.0f32, 18.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 2u16, 1i32) }
+        kit_vanilla.mc_label_sdk(th, "aa_fw_t", "Trail: ${fw.trail_flicker_pct}%", lx + 34.0f32, ty + 64.0f32)
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_tm", "-", true, marrow.rect(lx + 112.0f32, ty + 60.0f32, 18.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 3u16, -10i32) }
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_tp", "+", true, marrow.rect(lx + 132.0f32, ty + 60.0f32, 18.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 3u16, 10i32) }
+        if kit_vanilla.mc_button_sdk(th, "aa_fw_go", "Launch", m.energy >= 500i32, marrow.rect(lx + 34.0f32, ty + 82.0f32, 60.0f32, 16.0f32)) { send_btn(chan, SCR_MACHINE, 4u16, 0i32) }
+    } else if sp.slots == 9u8 {
+        draw_3x3(th, chan, m.slots, lx + 61.0f32, ty + 18.0f32, mut hov, mx, my)
+    }
+
+    draw_player_inv(th, chan, SCR_MACHINE, pid, inv_x, inv_y, 999u16, mut hov, mx, my)
+    let carried: AaStack = if find_session(st.sessions.view_of(), pid) is .Some(si) { st.sessions[si].carried } else { st.ui.carried }
+    draw_carried_and_tooltip(carried, hov, mx, my)
+}
+
+priv fn render_item_screen(mut st: LiveState, pid: u32, vw: f32, vh: f32, mx: f32, my: f32) needs { marrow.Ui, marrow.WorldRead, marrow.Net } {
+    let sid: u16 = st.ui.screen_id
+    let th: kit_vanilla.VanillaTheme = kit_vanilla.VanillaTheme.light()
+    let chan: u64 = st.net_chan
+    let held: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, st.ui.item_slot))
+    let d: AaItemData = read_item_data(held.meta_id)
+    let pw: f32 = 176.0f32
+    let ph: f32 = if sid == SCR_SACK || sid == SCR_FILTER { 210.0f32 } else { 154.0f32 }
+    let lx: f32 = snap((vw - pw) * 0.5f32)
+    let ty: f32 = snap((vh - ph) * 0.5f32)
+    let inv_y: f32 = ty + ph - 82.0f32
+    let title: str = if sid == SCR_SACK { "Traveler's Sack" }
+        else if sid == SCR_VOID_SACK { "Void Sack" }
+        else if sid == SCR_DRILL { "Drill Upgrades" }
+        else if sid == SCR_FILTER { "Item Filter" }
+        else { "Item Tag" }
+
+    draw_backdrop(vw, vh)
+    let panel: marrow.Rect = marrow.rect(lx, ty, pw, ph)
+    marrow.Ui.r#region("aa_ipanel_excl", panel, true)
+    kit_vanilla.container_panel_sdk(th, "aa_ipanel", title, panel)
+    let hov: AaStack = stack_empty()
+
+    if sid == SCR_SACK {
+        let slots: [AaStack; 28] = [stack_empty(); 28]
+        read_item_container(held.meta_id, SACK_SLOT_COUNT, mut slots)
+        let i: u16 = 0u16
+        while i < 28u16 {
+            let c: u16 = i % 7u16
+            let r: u16 = i / 7u16
+            draw_slot(th, chan, sid, 0u8, i, "aa_sk_${i}", slots[i.to_u64()], 0u8, lx + 8.0f32 + c.to_f32() * 18.0f32, ty + 18.0f32 + r.to_f32() * 18.0f32, mut hov, mx, my)
+            i += 1u16
+        }
+        let flt: FilterState = if d.filter.size == 4u8 { d.filter } else { filter_new(4u8, false) }
+        let fi: u16 = 0u16
+        while fi < 4u16 {
+            let gs: AaStack = stack_new(flt.items[fi.to_u64()], if flt.items[fi.to_u64()] != 0u64 { 1i32 } else { 0i32 }, flt.metas[fi.to_u64()])
+            draw_slot(th, chan, sid, 2u8, fi, "aa_skf_${fi}", gs, marrow.SLOT_FLAG_GHOST, lx + 144.0f32, ty + 18.0f32 + fi.to_f32() * 18.0f32, mut hov, mx, my)
+            fi += 1u16
+        }
+        let ai_on: bool = (d.flags & IDF_AUTO_INSERT) != 0u16
+        if kit_vanilla.mc_button_sdk(th, "aa_sk_ai", if ai_on { "Auto: ON" } else { "Auto: OFF" }, true, marrow.rect(lx + 8.0f32, ty + 92.0f32, 62.0f32, 14.0f32)) {
+            send_btn(chan, sid, 0u16, 0i32)
+        }
+        let wl: bool = (flt.flags & FLT_WHITELIST) != 0u8
+        if kit_vanilla.mc_button_sdk(th, "aa_sk_wl", if wl { "WL" } else { "BL" }, true, marrow.rect(lx + 74.0f32, ty + 92.0f32, 28.0f32, 14.0f32)) {
+            send_btn(chan, sid, 10u16, 0i32)
+        }
+    } else if sid == SCR_VOID_SACK {
+        let flt: FilterState = if d.filter.size == 4u8 { d.filter } else { filter_new(4u8, false) }
+        draw_filter_grid(th, chan, sid, 2u8, "aa_vsf", flt, 4u16, lx + 52.0f32, ty + 22.0f32, 10u16, mut hov, mx, my)
+        let ai_on: bool = (d.flags & IDF_AUTO_INSERT) != 0u16
+        if kit_vanilla.mc_button_sdk(th, "aa_vs_ai", if ai_on { "ON" } else { "OFF" }, true, marrow.rect(lx + 130.0f32, ty + 22.0f32, 34.0f32, 18.0f32)) {
+            send_btn(chan, sid, 0u16, 0i32)
+        }
+    } else if sid == SCR_DRILL {
+        let slots: [AaStack; 28] = [stack_empty(); 28]
+        read_item_container(held.meta_id, DRILL_SLOT_COUNT, mut slots)
+        let i: u16 = 0u16
+        while i < 5u16 {
+            draw_slot(th, chan, sid, 0u8, i, "aa_dr_${i}", slots[i.to_u64()], 0u8, lx + 43.0f32 + i.to_f32() * 18.0f32, ty + 26.0f32, mut hov, mx, my)
+            i += 1u16
+        }
+        kit_vanilla.mc_label_sdk(th, "aa_dr_e", format_cf(d.energy, 250000i32), lx + 43.0f32, ty + 48.0f32)
+    } else if sid == SCR_FILTER {
+        let flt: FilterState = if d.filter.size == 24u8 { d.filter } else { filter_new(24u8, false) }
+        draw_filter_grid(th, chan, sid, 2u8, "aa_fl", flt, 6u16, lx + 34.0f32, ty + 18.0f32, 10u16, mut hov, mx, my)
+    } else if sid == SCR_ITEM_TAG {
+        let well: marrow.Rect = marrow.rect(lx + 12.0f32, ty + 26.0f32, 112.0f32, 18.0f32)
+        let _ = kit_vanilla.mc_list_well_sdk(th, "aa_it_w", well)
+        let ir: marrow.InputResult = marrow.Ui.text_edit("aa_it_ed", st.ui.text_buf, "c:ingots/iron", 120u32, marrow.rect(lx + 15.0f32, ty + 29.0f32, 106.0f32, 12.0f32), marrow.EDIT_FLAG_BORDERLESS)
+        if ir.changed { st.ui.text_buf = ir.value }
+        st.ui.text_focused = ir.focused
+        if ir.submitted || kit_vanilla.mc_button_sdk(th, "aa_it_ok", "Set", true, marrow.rect(lx + 128.0f32, ty + 26.0f32, 36.0f32, 18.0f32)) {
+            let pkt: Vec<u8> = enc_c2s_set_tag(st.ui.text_buf)
+            let _: bool = marrow.Net.send_server(chan, pkt.view_of())
+        }
+    }
+
+    draw_player_inv(th, chan, sid, pid, lx, inv_y, st.ui.item_slot, mut hov, mx, my)
+    let carried: AaStack = if find_session(st.sessions.view_of(), pid) is .Some(si) { st.sessions[si].carried } else { st.ui.carried }
+    draw_carried_and_tooltip(carried, hov, mx, my)
+}
+
+priv fn render_config_screen(mut st: LiveState, vw: f32, vh: f32) needs { marrow.Ui, marrow.Save } {
+    let th: kit_vanilla.VanillaTheme = kit_vanilla.VanillaTheme.light()
+    let pw: f32 = 280.0f32
+    let ph: f32 = 216.0f32
+    let lx: f32 = snap((vw - pw) * 0.5f32)
+    let ty: f32 = snap((vh - ph) * 0.5f32)
+    draw_backdrop(vw, vh)
+    let panel: marrow.Rect = marrow.rect(lx, ty, pw, ph)
+    marrow.Ui.r#region("aa_cfg_excl", panel, true)
+    kit_vanilla.container_panel_sdk(th, "aa_cfg_panel", "Actually Additions Config", panel)
+
+    let tabs: [str; 3] = ["Machines", "Worldgen", "Other"]
+    let ti: u32 = 0u32
+    while ti < 3u32 {
+        if kit_vanilla.mc_tab_sdk(th, "aa_cfg_t${ti}", tabs[ti.to_u64()], st.ui.config_tab == ti, marrow.rect(lx + 8.0f32 + ti.to_f32() * 88.0f32, ty + 18.0f32, 84.0f32, 18.0f32)) {
+            st.ui.config_tab = ti
+        }
+        ti += 1u32
+    }
+
+    let y0: f32 = ty + 42.0f32
+    let rw: f32 = pw - 20.0f32
+    let rx: f32 = lx + 10.0f32
+    if st.ui.config_tab == 0u32 {
+        st.cfg.laser_relay_loss = kit_vanilla.mc_toggle_sdk(th, "aa_c_loss", "Laser Relay Energy Loss", st.cfg.laser_relay_loss, marrow.rect(rx, y0, rw, 18.0f32))
+        let fa: f32 = kit_vanilla.mc_slider_sdk(th, "aa_c_fa", "Farmer Area: ${st.cfg.farmer_area}x${st.cfg.farmer_area}", st.cfg.farmer_area.to_f32(), 1.0f32, 25.0f32, 2.0f32, marrow.rect(rx, y0 + 22.0f32, rw, 18.0f32))
+        st.cfg.farmer_area = fa.to_i32()
+        let ot: f32 = kit_vanilla.mc_slider_sdk(th, "aa_c_ot", "Oil Gen Transfer: ${st.cfg.oil_generator_transfer} CF/t", st.cfg.oil_generator_transfer.to_f32(), 100.0f32, 5000.0f32, 100.0f32, marrow.rect(rx, y0 + 44.0f32, rw, 18.0f32))
+        st.cfg.oil_generator_transfer = ot.to_i32()
+        let lc: f32 = kit_vanilla.mc_slider_sdk(th, "aa_c_lc", "Leaf Gen Cooldown: ${st.cfg.leaf_generator_cooldown} t", st.cfg.leaf_generator_cooldown.to_f32(), 1.0f32, 40.0f32, 1.0f32, marrow.rect(rx, y0 + 66.0f32, rw, 18.0f32))
+        st.cfg.leaf_generator_cooldown = lc.to_i32()
+        let lp: f32 = kit_vanilla.mc_slider_sdk(th, "aa_c_lp", "Leaf Gen Output: ${st.cfg.leaf_generator_cf_per_leaf} CF/leaf", st.cfg.leaf_generator_cf_per_leaf.to_f32(), 50.0f32, 2000.0f32, 50.0f32, marrow.rect(rx, y0 + 88.0f32, rw, 18.0f32))
+        st.cfg.leaf_generator_cf_per_leaf = lp.to_i32()
+        let ml: f32 = kit_vanilla.mc_slider_sdk(th, "aa_c_ml", "Miner Lens Cost: ${st.cfg.miner_lens_energy} CF", st.cfg.miner_lens_energy.to_f32(), 10000.0f32, 200000.0f32, 10000.0f32, marrow.rect(rx, y0 + 110.0f32, rw, 18.0f32))
+        st.cfg.miner_lens_energy = ml.to_i32()
+    } else if st.ui.config_tab == 1u32 {
+        st.cfg.generate_quartz = kit_vanilla.mc_toggle_sdk(th, "aa_c_gq", "Generate Black Quartz Ore", st.cfg.generate_quartz, marrow.rect(rx, y0, rw, 18.0f32))
+        st.cfg.generate_canola = kit_vanilla.mc_toggle_sdk(th, "aa_c_gc", "Generate Wild Canola", st.cfg.generate_canola, marrow.rect(rx, y0 + 22.0f32, rw, 18.0f32))
+        st.cfg.generate_flax = kit_vanilla.mc_toggle_sdk(th, "aa_c_gf", "Generate Wild Flax", st.cfg.generate_flax, marrow.rect(rx, y0 + 44.0f32, rw, 18.0f32))
+        st.cfg.generate_coffee = kit_vanilla.mc_toggle_sdk(th, "aa_c_go", "Generate Wild Coffee", st.cfg.generate_coffee, marrow.rect(rx, y0 + 66.0f32, rw, 18.0f32))
+        st.cfg.generate_rice = kit_vanilla.mc_toggle_sdk(th, "aa_c_gr", "Generate Wild Rice", st.cfg.generate_rice, marrow.rect(rx, y0 + 88.0f32, rw, 18.0f32))
+        st.cfg.dungeon_loot = kit_vanilla.mc_toggle_sdk(th, "aa_c_dl", "Village & Dungeon Loot", st.cfg.dungeon_loot, marrow.rect(rx, y0 + 110.0f32, rw, 18.0f32))
+    } else {
+        st.cfg.hide_energy_overlay = kit_vanilla.mc_toggle_sdk(th, "aa_c_he", "Hide Energy HUD Overlay", st.cfg.hide_energy_overlay, marrow.rect(rx, y0, rw, 18.0f32))
+        st.cfg.tiny_coal = kit_vanilla.mc_toggle_sdk(th, "aa_c_tc", "Tiny Coal Recipes", st.cfg.tiny_coal, marrow.rect(rx, y0 + 22.0f32, rw, 18.0f32))
+        st.cfg.water_bowl = kit_vanilla.mc_toggle_sdk(th, "aa_c_wb", "Water Bowl Filling", st.cfg.water_bowl, marrow.rect(rx, y0 + 44.0f32, rw, 18.0f32))
+        st.cfg.water_bowl_loss = kit_vanilla.mc_toggle_sdk(th, "aa_c_ws", "Water Bowl Spilling", st.cfg.water_bowl_loss, marrow.rect(rx, y0 + 66.0f32, rw, 18.0f32))
+        st.cfg.worms = kit_vanilla.mc_toggle_sdk(th, "aa_c_wm", "Worms From Tilling", st.cfg.worms, marrow.rect(rx, y0 + 88.0f32, rw, 18.0f32))
+        st.cfg.do_bat_drops = kit_vanilla.mc_toggle_sdk(th, "aa_c_bd", "Bat Wing Drops", st.cfg.do_bat_drops, marrow.rect(rx, y0 + 110.0f32, rw, 18.0f32))
+        st.cfg.solid_xp_always_orbs = kit_vanilla.mc_toggle_sdk(th, "aa_c_xp", "Solid XP Always Spawns Orbs", st.cfg.solid_xp_always_orbs, marrow.rect(rx, y0 + 132.0f32, rw, 18.0f32))
+    }
+
+    if kit_vanilla.mc_button_sdk(th, "aa_cfg_rst", "Reset", true, marrow.rect(lx + 10.0f32, ty + ph - 26.0f32, 72.0f32, 18.0f32)) {
+        st.cfg = config_default()
+        config_save(st.cfg)
+    }
+    if kit_vanilla.mc_button_sdk(th, "aa_cfg_done", "Save & Done", true, marrow.rect(lx + pw - 102.0f32, ty + ph - 26.0f32, 92.0f32, 18.0f32)) {
+        config_save(st.cfg)
+        st.ui.config_open = false
+        let _: bool = marrow.Ui.close_local_screen()
+    }
+}
+
+priv fn render_crosshair_hud(st: LiveState, pid: u32, vw: f32, vh: f32) needs { marrow.Ui, marrow.WorldRead } {
+    if st.cfg.hide_energy_overlay { return }
+    let .Some(v) = marrow.WorldRead.player_vitals(pid) else { return }
+    if v.target_kind != 1u8 { return }
+    let dim: i32 = marrow.WorldRead.player_dim(pid)
+    let pos: BlockCoord = BlockCoord { dim, x: v.target_bx, y: v.target_by, z: v.target_bz }
+    let .Some(idx) = find_machine(st.machines.view_of(), pos) else { return }
+    let m: view MachineNode = st.machines[idx]
+    let sp: MachineSpec = machine_spec(m.kind)
+
+    let (e_cur, e_cap) = if m.kind == MK_BATTERY_BOX && !stack_is_empty(m.slots[0]) {
+        let es: EnergySpec = energy_spec_for_item(m.slots[0].item_hash)
+        (read_item_data(m.slots[0].meta_id).energy, es.cap)
+    } else {
+        (m.energy, m.energy_cap)
+    }
+
+    let line1: str = machine_title(m.kind)
+    let line2: str = if e_cap > 0i32 {
+        format_cf(e_cur, e_cap)
+    } else if m.tank_a.cap > 0i32 {
+        "${fluid_display_name(m.tank_a.fluid_hash)}: ${m.tank_a.amount}/${m.tank_a.cap} mB"
+    } else if laser_type_for_kind(m.kind) != LASER_NONE {
+        let ms: str = if m.relay_mode == RELAY_MODE_BOTH { "Both" } else if m.relay_mode == RELAY_MODE_OUTPUT_ONLY { "Output Only" } else { "Input Only" }
+        if laser_type_for_kind(m.kind) == LASER_ITEM { "Priority: ${m.priority}" } else { "Mode: ${ms}" }
+    } else if is_phantom_kind(m.kind) {
+        if m.has_bound { "Bound: ${m.bound_pos.x}, ${m.bound_pos.y}, ${m.bound_pos.z}" } else { "Unbound (Range ${m.range})" }
+    } else {
+        ""
+    }
+    let line3: str = if sp.redstone_toggle {
+        if m.pulse_mode { "Redstone: Pulse" } else { "Redstone: Deactivation" }
+    } else if m.kind == MK_PLAYER_INTERFACE && !m.owner_name.is_empty() {
+        "Owner: ${m.owner_name}"
+    } else {
+        ""
+    }
+    if line2.is_empty() && line3.is_empty() { return }
+
+    let w1: f32 = marrow.Ui.measure_text(line1, 0u8, 1.0f32, 0u8)
+    let w2: f32 = marrow.Ui.measure_text(line2, 0u8, 1.0f32, 0u8)
+    let w3: f32 = if line3.is_empty() { 0.0f32 } else { marrow.Ui.measure_text(line3, 0u8, 1.0f32, 0u8) }
+    let mw: f32 = if w1 > w2 { if w1 > w3 { w1 } else { w3 } } else { if w2 > w3 { w2 } else { w3 } }
+    let bw: f32 = snap(mw + 12.0f32)
+    let bh: f32 = if line3.is_empty() { 26.0f32 } else { 36.0f32 }
+    let bx: f32 = snap(vw * 0.5f32 + 12.0f32)
+    let by: f32 = snap(vh * 0.5f32 - bh * 0.5f32)
+    // Sharp-cornered Jade/F3-style translucent plate with 1px pixel border (no rounded pills).
+    flat_rect(marrow.rect(bx - 1.0f32, by - 1.0f32, bw + 2.0f32, bh + 2.0f32), 0x3A2E_44E0u32)
+    flat_rect(marrow.rect(bx, by, bw, bh), 0x100A_12D8u32)
+    marrow.Ui.glyph_run("aa_hud_1", line1, bx + 6.0f32, by + 4.0f32, 0u8, 1.0f32, 0xF2F2_EFFFu32, marrow.GLYPH_FLAG_SHADOW)
+    if !line2.is_empty() {
+        marrow.Ui.glyph_run("aa_hud_2", line2, bx + 6.0f32, by + 14.0f32, 0u8, 1.0f32, 0xE86A_6AFFu32, marrow.GLYPH_FLAG_SHADOW)
+    }
+    if !line3.is_empty() {
+        marrow.Ui.glyph_run("aa_hud_3", line3, bx + 6.0f32, by + 24.0f32, 0u8, 1.0f32, 0xB5B5_B0FFu32, marrow.GLYPH_FLAG_SHADOW)
+    }
+}
+
+/// Top-level `on_hud_2d` renderer.
+pub fn render_hud_and_gui(mut st: LiveState) needs { marrow.Ui, marrow.Input, marrow.WorldRead, marrow.Net, marrow.Save } {
+    if marrow.Ui.is_screen_suspended() { return }
+    let (vw, vh) = marrow.Ui.viewport()
+    if vw <= 0.0f32 || vh <= 0.0f32 { return }
+    let (mx, my) = marrow.Input.mouse_pos()
+
+    if st.ui.config_open {
+        render_config_screen(mut st, vw, vh)
+        return
+    }
+
+    let pids: [u32; 8] = [0u32; 8]
+    let pn: u32 = marrow.WorldRead.player_list(mut pids)
+    if pn == 0u32 { return }
+    let pid: u32 = pids[0u64]
+
+    if st.ui.screen_id != SCR_NONE {
+        let host_open: bool = marrow.Ui.gui_screen_open()
+        if host_open {
+            st.ui.saw_host_open = true
+        } else if st.ui.saw_host_open || st.ui.anim_tick > st.ui.opened_tick + 20u64 {
+            // Host closed screen externally; ask server to refund carried stack cleanly.
+            let pkt: [u8; 1] = [C2S_CLOSE_SCREEN]
+            let _: bool = marrow.Net.send_server(st.net_chan, pkt)
+            st.ui.screen_id = SCR_NONE
+            st.ui.saw_host_open = false
+            st.ui.text_focused = false
+            return
+        } else {
+            return
+        }
+        if st.ui.screen_id == SCR_MACHINE {
+            if find_machine(st.machines.view_of(), st.ui.pos) is .Some(idx) {
+                render_machine_screen(st, idx, pid, vw, vh, mx, my)
+            }
+        } else {
+            render_item_screen(mut st, pid, vw, vh, mx, my)
+        }
+        return
+    }
+
+    // Never leak crosshair HUD onto PauseScreen, ChatScreen, or any vanilla/mod screen.
+    if !marrow.Ui.gui_screen_open() {
+        render_crosshair_hud(st, pid, vw, vh)
+    }
+}

@@ -1,0 +1,127 @@
+# Actually Additions Parity Manifest (`v1.3.26`)
+
+- **Upstream:** `https://github.com/Ellpeck/ActuallyAdditions`
+- **Pinned release:** `v1.3.26` (Minecraft `1.21.1`, NeoForge `21.1.233`, published `2026-06-19`)
+- **Pinned commit SHA:** `cd9d9c63254f471f966ee51b078afdf47af5f852`
+- **License:** MIT (`LICENSE-UPSTREAM`, blob `4595df5a347c2c8f7083c92574614b6db7b9d879`; relicensed by Ellpeck in `#1391` / `9d6118ef` / `717199ea`)
+- **Target:** Standalone Marrow (`snap-0a721568`, `v0.3.8`, `574` opcodes, Blood `0.0.22`), unmodified vanilla Minecraft `26.4.1`
+- **Resource namespace:** `actuallyadditions`
+- **Status:** `BLOCKED_ON_CORE` (untagged working slice; zero stubs or fake workarounds)
+
+## Upstream Exact Counts (`v1.3.26`)
+
+| Surface | Upstream Count | Registered in Port | Notes |
+| --- | ---: | ---: | --- |
+| Blocks (with block-item) | 117 | 117 | `crate_small` is commented out in upstream `v1.3.26` |
+| Crop blocks | 4 | 4 | `canola`, `rice`, `flax`, `coffee` (`age` `0..7`) |
+| Fluid `LiquidBlock`s | 4 | 4 | Auto-registered by `TBL_FLUID` + `MFLX` (`125` total blocks) |
+| BlockEntity types | 46 | 46 | All 46 `MK_*` kinds in `ActuallyBlocks.registerCapabilities` |
+| Non-block items | 110 | 110 | All active `ActuallyItems.ITEMS` entries |
+| Fluid bucket items | 4 | 4 | `231` total items (`117 + 110 + 4`) |
+| Fluids | 4 | 4 | `canola_oil`, `refined_canola_oil`, `crystallized_oil`, `empowered_oil` |
+| Entities | 1 | 1 | `actuallyadditions:worm` (`ENT_NON_LIVING`) |
+| Damage types | 1 | 1 | `actuallyadditions:atomicreconstructor` (`#minecraft:bypasses_armor`) |
+| Banner patterns | 4 | 4 | `book`, `drill`, `leaf_blo`, `phan_con` (item component blocked on `GAP-ART-03`) |
+| Sound events (`.ogg` files) | 5 (4) | 5 (4) | `coffee_machine`, `crusher`, `duh_duh_duh_duuuh`, `reconstructor`, `villager.work_engineer` |
+| Creative tabs | 1 | 1 | `actuallyadditions:tab` (icon `booklet`; pre-charged stacks blocked on `GAP-SW-12`) |
+| Keybinds | 1 | 1 | `crafting_stick_open` (unbound by default) |
+| Commands | 0 | 1 (client) | `/actuallyadditions config` convenience alias for `OPEN_CONFIG` |
+| Vanilla-serializer recipes | 239 | 234 + 5 custom | 4 `tinyCoal` + 1 `lens_of_the_killer` moved to `marrow:custom_crafting` |
+| `copy_nbt` / `copy_nbt_shapeless` | 4 / 16 | 20 | `marrow:custom_crafting` (`.CraftEval`) preserving `meta_id` |
+| Custom machine recipes | 276 | 276 | 26 laser, 13 empower, 49 crushing, 128 color_change, 45 mining_lens (20 core + 25 optional-mod), 9 coffee, 4 liquid_fuel, 1 fermenting, 1 pressing |
+| External-mod compat recipes | 5 | 0 (`n/a`) | 4 `immersiveengineering:cloche`, 1 `mekanism:crushing` |
+| Loot tables | 123 | 123 | 121 block + `engineer_house` + `worm_drop` (migrated to `26.4.1` schema) |
+| Advancements | 19 | 19 | 18 progression + 1 recipe advancement |
+| Tags | 81 | 81 + 5 | Plus `c:milk`, `c:ore_bearing_ground/netherrack`, 3 `accessories` tags (`curios` mapped to `accessories`) |
+| Locales (active JSON) | 2 | 2 | `en_us.json`, `zh_cn.json` (7 legacy 1.12 `.lang` files are unused in `1.21.1`) |
+| Villager POI / Profession | 1 / 1 | 0 | `engineer` (`coffee_machine` job site, levels 1..4 trades) blocked on `GAP-AA-03` |
+
+## Feature-by-Feature Matrix
+
+| ID | Feature / Surface | Status | Notes / Gap Reference |
+| --- | --- | --- | --- |
+| `BLK-01` | 4 casings (`wood`, `iron`, `ender`, `lava_factory`) | `done` | Exact hardness, blast resistance, sounds, tags, recipes |
+| `BLK-02` | 6 crystal blocks + 6 empowered crystal blocks (glint) + 6 crystal clusters (6-way, light 7) | `done` | `MSH2` 6-way rotated shapes, amethyst sounds, silk-touch/shard loot |
+| `BLK-03` | 16 colored lamps (`lamp_<color>`, `lit`, light 15) + `lamp_controller` | `done` | Empty-hand RMB toggle, dye RMB recolor, `MBLX_NEIGHBOR_EVENT` BFS flood-fill (cap 256) |
+| `BLK-04` | `black_quartz_ore` + 7 decorative bases + 7 walls + 7 slabs + 7 stairs | `done` | Native `MBLB` `Wall`/`Slab`/`Stairs`, stonecutting + crafting recipes |
+| `BLK-05` | `tiny_torch` (light 12, 5-way wall/floor, no collision) | `done` | `MSH2` outline-only shapes, `PUSH_POPPED`, `facing=down` fallback variant for clean logs |
+| `BLK-06` | `greenhouse_glass` (daytime sky-check, 3x bonemeal below + `level_event(2005)`) | `blocked:GAP-AA-09` | Growth & `MBLX_PROPAGATES_SKYLIGHT` work; adjacent same-block `skipRendering` face culling awaits `GAP-AA-09` |
+| `BLK-07` | 4 crops (`canola`, `rice`, `flax`, `coffee`, `age 0..7`) | `done` | `MBSP` `age`, `MBLX_RANDOM_TICKS`, `MBLX_BONEMEALABLE`, neighbor break, seed planting, `26.4.1` loot |
+| `BLK-08` | `phantom_booster` (up to 3 stacked, doubles range per booster) | `done` | Used by all 6 Phantomfaces, `player_interface`, and `vertical_digger` |
+| `FLD-01` | 4 `TBL_FLUID` + `MFLX` oils + 4 `*_oil_bucket`s + `.Dispense` + vanilla bucket pickup | `done` | `canola_oil`, `refined_canola_oil`, `crystallized_oil`, `empowered_oil`; clean-room 16x16 bucket overlays |
+| `FLD-02` | In-world canola seed oil infusion (`crystallized` / `empowered_canola_seed`) | `done` | `MFLX_ENTITY_INSIDE_EVENT` + atomic `entity_item_take(1)` on source blocks |
+| `MCH-01` | `atomic_reconstructor` + default conversion lens (3x3 block + atomic `ItemEntity`, 3D beam, sound) | `done` | 300k CF (configurable), 1000 CF/shot, 100t auto or redstone pulse, keeps energy & `pulse_mode` |
+| `MCH-02` | `lens_of_color` (128 recipes, 200 CF, 10 blocks, cycling beam color) | `done` | Converts blocks and `ItemEntity` stacks |
+| `MCH-03` | `lens_of_certain_death` (350 CF/entity, 20 dmg, `atomicreconstructor` damage type) | `done` | Bypasses armor via `#minecraft:bypasses_armor` |
+| `MCH-04` | `lens_of_the_killer` (2500 CF/entity, 20 dmg, player-attributed kill drops/XP) | `blocked:GAP-AA-06` | Deals 20 dmg; offline `LivingEntity.setLastHurtByPlayer` attribution awaits `GAP-AA-06` |
+| `MCH-05` | `lens_of_detonation` (250k CF, radius 10, fire, `ExplosionInteraction.NONE`) | `blocked:GAP-SW-03` | Fails closed without draining energy pending `WorldWrite.explode` |
+| `MCH-06` | `lens_of_disenchanting` (250k CF, strips 1 enchantment onto `minecraft:book`) | `done` | Uses `item_enchantments_for` + `Data.registry_ids("minecraft:enchantment")` + `component_intern_snbt` |
+| `MCH-07` | `lens_of_the_miner` (configurable 60k CF, 45 weighted recipes, `level_event(2001)`) | `done` | 20 core + 25 optional-mod (gated on `item_to_block`) |
+| `MCH-08` | `empowerer` + `display_stand` (4 cardinal stands at dist 3, 80k CF/stand, 13 recipes) | `done` | Unordered 4x4 matching, atomic 4-stand consume, 3D floating items + colored beams |
+| `MCH-09` | `crusher` & `crusher_double` (60k CF, 40 CF/t, 100t/150t, 49 recipes, `auto_split`, `lit`, sound) | `done` | Primary + chance secondary output, GUI, `PortBus`, keeps energy |
+| `MCH-10` | `powered_furnace` (30k CF, 25 CF/t, 80t, dual-slot, `auto_split`, `lit`) | `blocked:GAP-ART-06` | Full BE/GUI/`PortBus` + 3 AA smelting recipes; full `RecipeType.SMELTING` awaits `WorldRead.match_cooking` |
+| `MCH-11` | `coal_generator` (60k CF, 20 CF/t, 80 CF/t out) | `blocked:GAP-AA-04` | Full BE/GUI/`PortBus` + `tiny_coal`/`tiny_charcoal` + core vanilla fuels; arbitrary `COOKING_FUEL` awaits `GAP-AA-04` |
+| `MCH-12` | `oil_generator` (50k CF, 2000 mB, configurable transfer, 4 `liquid_fuel` recipes) | `done` | Bucket RMB, GUI, `PortBus`, keeps energy & fluid |
+| `MCH-13` | `canola_press` (40k CF, 2000 mB, 35 CF/t, 30t, 80 mB/canola) | `done` | Auto-pushes fluid to neighbors, bucket RMB, GUI, `PortBus`, keeps energy & fluid |
+| `MCH-14` | `fermenting_barrel` (2x 2000 mB, 100t, 80 mB canola -> refined) | `done` | Zero energy, auto-pushes output fluid, bucket RMB, GUI, `PortBus`, keeps fluids |
+| `MCH-15` | `leaf_generator` (35k CF, 450 CF/t out, configurable cooldown/CF/area) | `done` | Consumes `#minecraft:leaves` in area, keeps energy |
+| `MCH-16` | `bio_reactor` (200k CF, 800 CF/t out, 8 slots, `(2n)^2` CF/t, `200 - floor(1.8^n)` t) | `done` | Accepts food, `#c:seeds`, `#minecraft:saplings`, plant/bonemealable blocks |
+| `MCH-17` | `heat_collector` (30k CF, 80 CF/t out, 40 CF/t with >= 4 adjacent lava/magma) | `done` | 1/200 neighbor consume every 1000t |
+| `MCH-18` | `energizer` & `enervator` (50k CF, 1000 CF/t, charge/discharge `ItemEnergy`) | `done` | Moves completed item from slot 0 to slot 1, syncs Drill components |
+| `MCH-19` | `battery_box` (1 slot, RMB swap, proxies battery CF, 3D floating battery) | `done` | Pushes energy to neighbors and exposes `PortBus` |
+| `MCH-20` | `lava_factory_controller` (300k CF, 150k CF/lava, 200t, 4-casing multiblock) | `done` | Places `minecraft:lava[level=0]` above controller |
+| `MCH-21` | `coffee_machine` (300k CF, 4000 mB water, 300 bean cache, 11 slots, 9 ingredients, sound) | `done` | Brews `coffee_cup` with stacked effects capped at `max_amplifier` |
+| `MCH-22` | `xp_solidifier` (2 slots, radius-5 orb pull, 9 GUI buttons `1..64, All`) | `done` | Exact integer XP math (`8 XP` per item), drops queued items on break |
+| `MCH-23` | `ranged_collector` (6 slots + 12-slot filter, radius 6) | `done` | Atomic `entity_item_take`, WL/BL + NBT + `item_tag` filter |
+| `MCH-24` | `dropper` (9 slots, pulse/deactivation, zero-spread `drop_item_ex`) | `done` | Keeps `pulse_mode` |
+| `MCH-25` | `placer` & `phantom_placer` (9 slots, pulse/deactivation) | `blocked:GAP-BG2-04` | Places blocks natively; `BlockState.canSurvive` pre-check awaits `GAP-BG2-04` |
+| `MCH-26` | `breaker`, `long_range_breaker`, `phantom_breaker` | `blocked:GAP-BG2-04` | Full BE/GUI/energy/`PortBus`/redstone; `Block.getDrops` into internal slots awaits `roll_block_loot` |
+| `MCH-27` | `vertical_digger` (200k CF, 9 slots, ores-only toggle, booster range) | `blocked:GAP-BG2-04` | Full BE/GUI/energy/`PortBus`/toggle; `Block.getDrops` into internal slots awaits `roll_block_loot` |
+| `MCH-28` | `farmer` (100k CF, 12 slots, configurable area) | `blocked:GAP-BG2-04` | Tilling & planting work; harvesting `Block.getDrops` into slots 6..11 awaits `roll_block_loot` |
+| `MCH-29` | `fluid_collector` & `fluid_placer` (8000 mB, cauldrons + source blocks) | `blocked:GAP-BG2-04` | Collect/place works for water, lava, 4 oils, cauldrons; `WATER_EVAPORATES` in Nether awaits `GAP-BG2-04` |
+| `MCH-30` | `feeder` (1 slot, radius 5, threshold 30, comparator) | `blocked:GAP-AA-02` | Full BE/GUI/`PortBus`/animal count/comparator; `Animal.isFood` + `setInLove(null)` awaits `GAP-AA-02` |
+| `MCH-31` | `firework_box` (20k CF, 500 CF/shot, customizable GUI, `spawn_entity_nbt`) | `done` | Spawns real `minecraft:firework_rocket` with `minecraft:fireworks` component |
+| `MCH-32` | `shock_suppressor` (300k CF, 300 CF/target, range 5) | `blocked:GAP-AA-01` | Full BE/energy/`PortBus`/HUD/save; explosion detonate filtering awaits `.ExplosionDetonate` |
+| `MCH-33` | `phantom_itemface`, `phantom_liquiface`, `phantom_energyface`, `phantom_redstoneface` | `done` | Strict self/cycle/phantom-chain/dim/range guard; `redstone_set_sided` on redstoneface |
+| `MCH-34` | `player_interface` (30k CF, range 32 + boosters, owner-only) | `done` | Bound UUID, online/alive/same-dim/in-range/powered check, 36 main slots via `PortBus` |
+| `MCH-35` | 6 `laser_relay*` (energy 1k/10k/100k, 5%/8%/10% loss, fluid, item, adv item) + upgrades | `done` | BFS cycle guard, exact loss conservation, 15/35 range, invisibility, compass mode/priority, 3D beams |
+| `MCH-36` | `item_interface` & `hopping_item_interface` | `done` | Routes items across Item Laser Relay networks by priority + filters, cross-mod `PortBus` |
+| `ITM-01` | 16 `drill_*` + 9 `drill_upgrade_*` (5-slot GUI, 3x3/5x5, speed/silk/fortune/placer) | `done` | Dynamic `minecraft:tool` + `minecraft:enchantments` via `component_intern_snbt`, 3D wireframe |
+| `ITM-02` | 5 batteries (`single`..`quintuple`, 200k..2M CF, sneak-RMB auto-charge) | `done` | Charges inventory & works in optional `accessories` `charm` slot |
+| `ITM-03` | 6 `*_aiot` (wood..netherite, `4x` durability, strip/path/till, `mineable/aio`) | `done` | Netherite is fireproof |
+| `ITM-04` | `laser_wrench` & `phantom_connector` | `done` | `ITEM_USE_FIRST`, stores coords in `MCP1`, tooltips, actionbar feedback |
+| `ITM-05` | `teleport_staff` (250k CF, 100-block raycast, `200 + 200*sqrt(manhattan)` CF) | `done` | Atomic energy deduction, enderman teleport sound |
+| `ITM-06` | `leaf_blower` & `advanced_leaf_blower` | `done` | Continuous use (`EV_FLAG_ITEM_USE_TICK`), breaks plants (and leaves when advanced) |
+| `ITM-07` | `handheld_filler` (500k CF, 1500 CF/block, 2-corner + selected block, 3D box) | `done` | Bounded 32x32x32, consumes blocks in survival |
+| `ITM-08` | `water_bowl` (vanilla `bowl` RMB on water source, place, spill unless sneaking) | `blocked:GAP-BG2-04` | Fill/place/spill work; `WATER_EVAPORATES` in Nether awaits `GAP-BG2-04` |
+| `ITM-09` | `travelers_sack` (28 slots + 4-filter) & `void_sack` (4-filter) | `blocked:GAP-SW-06` | `minecraft:container`, GUI, slot lock, no-self-nesting work; `auto_insert` on pickup awaits `.ItemPickup` |
+| `ITM-10` | `filter` (24-slot ghost filter) | `done` | WL/BL + NBT toggles, `item_tag` support |
+| `ITM-11` | `item_tag` (tag filter item) | `blocked:GAP-SW-07` | Tooltip + RMB editor GUI work; 0-cost anvil rename (`AnvilMixin`) awaits `.AnvilEval` + `mayPickup` |
+| `ITM-12` | `ring_of_magnetizing` (200k CF, 50 CF/item, sneak-RMB toggle, `accessories` `ring`) | `blocked:GAP-ART-08` | Pulls items to player; `ItemEntity.hasPickUpDelay()` pre-check awaits `GAP-ART-08` |
+| `ITM-13` | `ring_of_growth` (1M CF, 300 CF/tick, 45 random ticks / 30t in 7x7x7) | `blocked:GAP-AA-05` | Awaits `WorldWrite.random_tick_block` |
+| `ITM-14` | `wings_of_the_bats` (800t flight, 2/t ground & 10/t ceiling recharge) | `done` | Uses `player_set_move` + `PLAYER_FLAG_FLYING` (note: upstream `v1.3.26` had `if (false && ...)`) |
+| `ITM-15` | `engineers_goggles` & `engineers_goggles_advanced` (`26.4.1` equipment asset) | `blocked:GAP-AA-07` | Both equip & reveal invisible laser links; `advanced` 8-block client spectral glow awaits `GAP-AA-07` |
+| `ITM-16` | `crafter_on_a_stick` + `crafting_stick_open` keybind | `blocked:GAP-AA-08` | Awaits `VANILLA_MENU_CRAFTING = 1` in `WorldWrite.open_vanilla_menu` |
+| `ITM-17` | `coffee_cup` (3 sips, nutrition 8, always edible, brewed effects -> `empty_cup`) | `done` | `EV_FLAG_ITEM_FINISH_USE` |
+| `ITM-18` | `solidified_experience` (8 XP, sneak-RMB full stack, `solidXPOrbs` config) | `done` | Exact integer `player_add_xp` or `spawn_xp_orb` |
+| `ITM-19` | `player_probe` (entity interact -> bind `player_interface`) | `done` | Ignores sneaking target player |
+| `ITM-20` | `worm` item + `actuallyadditions:worm` entity (`snail mail` model select) | `blocked:GAP-AA-05` | Hoe-till 5% drop, placement, 3x3 farmland hydration, 3D render work; crop `randomTick` awaits `GAP-AA-05` (co-load note: `GAP-EXP-00`) |
+| `ITM-21` | `tiny_coal` & `tiny_charcoal` (200t fuel, config-gated 1<->8 recipes) | `done` | `ItemExtras.fuel_burn_ticks = 200` + `.CraftEval` |
+| `ITM-22` | 4 banner pattern items (`drill`, `leaf_blo`, `phan_con`, `book`) | `blocked:GAP-ART-03` | `banner_pattern/*.json` + textures + tags shipped; `minecraft:provides_banner_patterns` awaits `GAP-ART-03` |
+| `ITM-23` | `booklet` (root advancement, first-craft grant) & `crate_keeper` & crafting mats | `done` | Patchouli booklet UI is `n/a` (optional external mod); `crate_keeper` is inert in upstream `v1.3.26` |
+| `ITM-24` | 4 seeds + compostables (`canola`/`rice`/`coffee_beans`/`flax_seeds` 0.65, `canola_seeds`/`rice_seeds` 0.30) | `done` | `ItemExtras.compost_chance_bps` |
+| `WLD-01` | `black_quartz_ore` + 4 wild crop patches (`HOOK_CHUNK_GEN`, config-gated) | `done` | 8 veins/chunk size 6 trapezoid Y `-25..45`; biome-temp & water-adjacent crop patches |
+| `WLD-02` | Village `andrew_period_house` (5 pools + `engineer_house` processor) + 5 `farm_*` crop rules | `done` | `data/actuallyadditions/marrow_worldgen/{pool,processor}_additions.json` |
+| `WLD-03` | `engineer` `PoiType`, `VillagerProfession`, & levels 1..4 trades | `blocked:GAP-AA-03` | Texture & sound shipped; `acquirable_job_site` tag marked `required: false` pending `GAP-AA-03` |
+| `LOT-01` | `bat_loot`, `dungeon_loot` (9 chest tables), spider cobweb drop | `done` | `HOOK_LOOT_MODIFY` with `LOOT_FLAG_KILLER_IS_PLAYER` & `tool_looting` |
+| `UI-01` | 27 native `#C6C6C6` container/item screens + `OPEN_CONFIG` 3-tab screen + crosshair HUD | `done` | `kit_vanilla`, `Ui.r#region` exclusions, 2-step `Escape`, safe cursor refund, zero ghost screens |
+| `UI-02` | Pre-charged `ItemEnergy` stacks in `actuallyadditions:tab` + 9-byte `marrow:energy` bar | `blocked:GAP-SW-12` | Empty stacks listed; `marrow:bar` renders live; pre-charged tab entries await `GAP-SW-12` (and `Mc264ItemDisplay.readNumeric` 9-byte fix from `buildinggadgets2`) |
+| `CFG-01` | `CommonConfig` + `ClientConfig` (`.bcfg` persistence + config screen) | `done` | `doUpdateCheck` omitted (no external network check); `superDuperHardRecipes` unused in upstream `v1.3.26` |
+| `EXT-01` | Optional Patchouli booklet GUI, IE Cloche (4), Mekanism Crushing (1), Repurposed Structures | `n/a` | External third-party mods not present in standalone Marrow |
+| `EXT-02` | Optional `accessories.api.v1` IPC (replaces upstream Curios) | `done` | `charm`, `ring`, `face` tags + live IPC for batteries, magnet ring, wings |
+
+## Summary
+
+- **Total rows:** `79` (`55` `done`, `23` `blocked`, `1` `n/a`)
+- **Shared in-flight gaps referenced:** `GAP-SW-03`, `GAP-SW-06`, `GAP-SW-07`, `GAP-SW-12`, `GAP-BG2-04` (+ 9-byte `marrow:energy` note), `GAP-ART-03`, `GAP-ART-06`, `GAP-ART-08`, `GAP-EXP-00`
+- **New core gaps filed:** `GAP-AA-01` .. `GAP-AA-09` (`0` new primary `HOOK_*` bits)

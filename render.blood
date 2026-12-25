@@ -1,0 +1,348 @@
+namespace actuallyadditions
+
+// In-world 3D rendering (`on_world_render_instanced`) built strictly on `marrow.Gpu`
+// and `marrow.batch3d` (Renderpearl-only, zero OpenGL, zero internal `gpu` dep):
+// - Atomic Reconstructor firing laser beams + mounted lens item on front face
+// - Empowerer & Display Stand floating spinning items + active colored 4-stand beams + dust
+// - Laser Relay persistent 3D beams (respecting invisibility upgrade + goggles/wrench) + flying items
+// - Battery Box floating battery item
+// - Worm 3D item on farmland
+// - Drill 3x3/5x5 wireframe highlight & Handheld Filler corner box
+
+@budget(max_heap_allocs: 0)
+priv fn wrap_pi(x: f64) -> f64 {
+    let tau: f64 = 6.283185307179586
+    let pi: f64 = 3.141592653589793
+    let v: f64 = x - ((x / tau).to_i64().to_f64()) * tau
+    if v > pi { v - tau } else if v < -pi { v + tau } else { v }
+}
+
+/// Fast zero-alloc `sin(x)` (radians, minimax-grade 7th-order Taylor on `[-pi, pi]`).
+@budget(max_heap_allocs: 0)
+pub fn fast_sin(x: f64) -> f64 {
+    let pi: f64 = 3.141592653589793
+    let hpi: f64 = 1.5707963267948966
+    let t: f64 = wrap_pi(x)
+    if t > hpi { t = pi - t }
+    else if t < -hpi { t = -pi - t }
+    let t2: f64 = t * t
+    t * (1.0 - t2 * (0.16666666666666666 - t2 * (0.008333333333333333 - t2 * 0.0001984126984126984)))
+}
+
+/// Fast zero-alloc `cos(x)` (radians).
+@budget(max_heap_allocs: 0)
+pub fn fast_cos(x: f64) -> f64 {
+    fast_sin(x + 1.5707963267948966)
+}
+
+/// Fast zero-alloc `sqrt(x)` for non-negative `f64` (Newton-Raphson).
+@budget(max_heap_allocs: 0)
+pub fn fast_sqrt(x: f64) -> f64 {
+    if x <= 0.0 { return 0.0 }
+    let g: f64 = if x > 1.0 { x * 0.5 } else { 1.0 }
+    let i: u32 = 0u32
+    while i < 16u32 {
+        g = 0.5 * (g + x / g)
+        i += 1u32
+    }
+    g
+}
+
+@budget(max_heap_allocs: 0)
+priv fn quat_yaw(rad: f64) -> [f32; 4] {
+    let h: f64 = rad * 0.5
+    [0.0f32, fast_sin(h).to_f32(), 0.0f32, fast_cos(h).to_f32()]
+}
+
+@budget(max_heap_allocs: 0)
+priv fn quat_for_face(face: u8) -> [f32; 4] {
+    let s: f32 = 0.70710678f32
+    if face == DIR_SOUTH { return [0.0f32, 0.0f32, 0.0f32, 1.0f32] }
+    if face == DIR_NORTH { return [0.0f32, 1.0f32, 0.0f32, 0.0f32] }
+    if face == DIR_EAST { return [0.0f32, s, 0.0f32, s] }
+    if face == DIR_WEST { return [0.0f32, -s, 0.0f32, s] }
+    if face == DIR_UP { return [-s, 0.0f32, 0.0f32, s] }
+    [s, 0.0f32, 0.0f32, s]
+}
+
+priv fn add_beam_seg(
+    mut out: Vec<marrow.BeamSegment>,
+    cam: marrow.CameraPose,
+    a: [f64; 3],
+    b: [f64; 3],
+    width: f32,
+    glow: f32,
+    rgba: u32,
+) {
+    if out.len() >= 2048u64 { return }
+    let col: u32 = marrow.pack_rgba_le(rgba)
+    out.push(marrow.BeamSegment {
+        rel_start: [(a[0] - cam.x).to_f32(), (a[1] - cam.y).to_f32(), (a[2] - cam.z).to_f32()],
+        width,
+        rel_end: [(b[0] - cam.x).to_f32(), (b[1] - cam.y).to_f32(), (b[2] - cam.z).to_f32()],
+        glow_or_dash: glow,
+        rgba_start: col,
+        rgba_end: col,
+        uv_flags: [marrow.BEAM_WORLD_WIDTH | marrow.BEAM_ADDITIVE_HDR, 0u16, 0u16, 0u16],
+    })
+}
+
+priv fn add_line_seg(
+    mut out: Vec<marrow.BeamSegment>,
+    cam: marrow.CameraPose,
+    a: [f64; 3],
+    b: [f64; 3],
+    rgba: u32,
+    width_px: f32,
+) {
+    if out.len() >= 2048u64 { return }
+    let col: u32 = marrow.pack_rgba_le(rgba)
+    out.push(marrow.BeamSegment {
+        rel_start: [(a[0] - cam.x).to_f32(), (a[1] - cam.y).to_f32(), (a[2] - cam.z).to_f32()],
+        width: width_px,
+        rel_end: [(b[0] - cam.x).to_f32(), (b[1] - cam.y).to_f32(), (b[2] - cam.z).to_f32()],
+        glow_or_dash: 0.0f32,
+        rgba_start: col,
+        rgba_end: col,
+        uv_flags: [marrow.BEAM_PIXEL_WIDTH, 0u16, 0u16, 0u16],
+    })
+}
+
+priv fn add_wire_box(mut out: Vec<marrow.BeamSegment>, cam: marrow.CameraPose, x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64, rgba: u32, w: f32) {
+    add_line_seg(mut out, cam, [x0, y0, z0], [x1, y0, z0], rgba, w)
+    add_line_seg(mut out, cam, [x1, y0, z0], [x1, y0, z1], rgba, w)
+    add_line_seg(mut out, cam, [x1, y0, z1], [x0, y0, z1], rgba, w)
+    add_line_seg(mut out, cam, [x0, y0, z1], [x0, y0, z0], rgba, w)
+    add_line_seg(mut out, cam, [x0, y1, z0], [x1, y1, z0], rgba, w)
+    add_line_seg(mut out, cam, [x1, y1, z0], [x1, y1, z1], rgba, w)
+    add_line_seg(mut out, cam, [x1, y1, z1], [x0, y1, z1], rgba, w)
+    add_line_seg(mut out, cam, [x0, y1, z1], [x0, y1, z0], rgba, w)
+    add_line_seg(mut out, cam, [x0, y0, z0], [x0, y1, z0], rgba, w)
+    add_line_seg(mut out, cam, [x1, y0, z0], [x1, y1, z0], rgba, w)
+    add_line_seg(mut out, cam, [x1, y0, z1], [x1, y1, z1], rgba, w)
+    add_line_seg(mut out, cam, [x0, y0, z1], [x0, y1, z1], rgba, w)
+}
+
+priv fn add_world_item(
+    mut out: Vec<marrow.WorldItemInstance>,
+    item_hash: u64,
+    meta_id: u32,
+    pos: [f64; 3],
+    quat: [f32; 4],
+    scale: f32,
+    ctx: u8,
+) {
+    if item_hash == 0u64 || out.len() >= 1024u64 { return }
+    out.push(marrow.WorldItemInstance {
+        item_hash,
+        meta_id,
+        display_ctx: ctx,
+        space: marrow.WORLD_ITEM_SPACE_WORLD,
+        block_light: 15u8,
+        sky_light: 15u8,
+        pos,
+        quat,
+        scale: [scale, scale, scale],
+        flags: marrow.WORLD_ITEM_FLAG_AUTO_LIGHT | marrow.WORLD_ITEM_FLAG_MIN_LIGHT,
+        pad: 0u16,
+    })
+}
+
+priv fn local_player_id() -> Option<u32> needs { marrow.WorldRead } {
+    let pids: [u32; 8] = [0u32; 8]
+    let n: u32 = marrow.WorldRead.player_list(mut pids)
+    if n > 0u32 { .Some(pids[0u64]) } else { .None }
+}
+
+/// Renders all Actually Additions 3D beams, floating items, lenses, worms, and tool outlines.
+pub fn render_world_3d(mut st: LiveState) needs { marrow.WorldRead, marrow.Gpu } {
+    let cam: marrow.CameraPose = marrow.Gpu.camera_pose()
+    st.render.beams.clear()
+    st.render.lines.clear()
+    st.render.items.clear()
+
+    let t: f64 = st.ui.anim_tick.to_f64() + cam.partial_tick.to_f64()
+    let spin: f64 = t * 0.08
+    let bob: f64 = fast_sin(t * 0.1) * 0.06
+    let max_dsq: f64 = 64.0 * 64.0
+
+    // Check if local player wears Engineer's Goggles or holds Laser Wrench (reveals invisible laser links).
+    let see_invis: bool = false
+    let lpid_opt: Option<u32> = local_player_id()
+    if lpid_opt is .Some(pid) {
+        let head: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, PLAYER_SLOT_HEAD))
+        let main: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(pid, hand_slot(pid, 0u8)))
+        if head.item_hash == aa_hash("engineers_goggles")
+            || head.item_hash == aa_hash("engineers_goggles_advanced")
+            || main.item_hash == aa_hash("laser_wrench")
+        {
+            see_invis = true
+        }
+        // Drill 3x3/5x5 highlight and Handheld Filler box.
+        if is_drill_item(main.item_hash) {
+            if marrow.WorldRead.player_vitals(pid) is .Some(v) {
+                if v.target_kind == 1u8 && (v.flags & marrow.PLAYER_FLAG_SNEAKING) == 0u32 {
+                    let (um, _) = read_drill_upgrades(main.meta_id)
+                    let rad: i32 = drill_aoe_radius(um)
+                    if rad > 0i32 {
+                        let f: u8 = v.target_face
+                        let rx: i32 = if f == DIR_WEST || f == DIR_EAST { 0i32 } else { rad }
+                        let ry: i32 = if f == DIR_UP || f == DIR_DOWN { 0i32 } else { rad }
+                        let rz: i32 = if f == DIR_NORTH || f == DIR_SOUTH { 0i32 } else { rad }
+                        let ox: i32 = -rx
+                        while ox <= rx {
+                            let oy: i32 = -ry
+                            while oy <= ry {
+                                let oz: i32 = -rz
+                                while oz <= rz {
+                                    let bx: f64 = (v.target_bx + ox).to_f64()
+                                    let by: f64 = (v.target_by + oy).to_f64()
+                                    let bz: f64 = (v.target_bz + oz).to_f64()
+                                    add_wire_box(mut st.render.lines, cam, bx - 0.005, by - 0.005, bz - 0.005, bx + 1.005, by + 1.005, bz + 1.005, 0xFFFFFF99u32, 1.5f32)
+                                    oz += 1i32
+                                }
+                                oy += 1i32
+                            }
+                            ox += 1i32
+                        }
+                    }
+                }
+            }
+        } else if main.item_hash == aa_hash("handheld_filler") {
+            let fd: AaItemData = read_item_data(main.meta_id)
+            if (fd.flags & IDF_HAS_F1) != 0u16 && fd.f1.dim == cam.dim {
+                let c2: BlockCoord = if (fd.flags & IDF_HAS_F2) != 0u16 { fd.f2 } else { fd.f1 }
+                add_wire_box(
+                    mut st.render.lines, cam,
+                    fd.f1.x.to_f64() - 0.01, fd.f1.y.to_f64() - 0.01, fd.f1.z.to_f64() - 0.01,
+                    (c2.x + 1i32).to_f64() + 0.01, (c2.y + 1i32).to_f64() + 0.01, (c2.z + 1i32).to_f64() + 0.01,
+                    0x4EC5F1CCu32, 2.0f32,
+                )
+            }
+        }
+    }
+
+    // 1. Machine BERs (Display Stand, Empowerer, Battery Box, Atomic Reconstructor lens).
+    let i: u64 = 0u64
+    while i < st.machines.len() {
+        let p: BlockCoord = st.machines[i].pos
+        if p.dim == cam.dim {
+            let cx: f64 = p.x.to_f64() + 0.5
+            let cy: f64 = p.y.to_f64() + 0.5
+            let cz: f64 = p.z.to_f64() + 0.5
+            let dx: f64 = cx - cam.x
+            let dy: f64 = cy - cam.y
+            let dz: f64 = cz - cam.z
+            if dx * dx + dy * dy + dz * dz <= max_dsq {
+                let k: u8 = st.machines[i].kind
+                let s0: AaStack = st.machines[i].slots[0u64]
+                if k == MK_DISPLAY_STAND && !stack_is_empty(s0) {
+                    add_world_item(mut st.render.items, s0.item_hash, s0.meta_id, [cx, p.y.to_f64() + 1.02 + bob, cz], quat_yaw(spin), 0.70f32, marrow.ITEM_DISPLAY_FIXED)
+                } else if k == MK_EMPOWERER {
+                    if !stack_is_empty(s0) {
+                        add_world_item(mut st.render.items, s0.item_hash, s0.meta_id, [cx, p.y.to_f64() + 1.02 + bob, cz], quat_yaw(spin * 1.4), 0.76f32, marrow.ITEM_DISPLAY_FIXED)
+                    }
+                    let col: u32 = st.machines[i].active_color
+                    if col != 0u32 {
+                        let outer: u32 = (col << 8u32) | 0xD8u32
+                        let dirs: [u8; 4] = [DIR_NORTH, DIR_SOUTH, DIR_WEST, DIR_EAST]
+                        let di: u64 = 0u64
+                        while di < 4u64 {
+                            let sp: BlockCoord = coord_step(p, dirs[di], 3i32)
+                            let a: [f64; 3] = [sp.x.to_f64() + 0.5, sp.y.to_f64() + 1.02, sp.z.to_f64() + 0.5]
+                            let b: [f64; 3] = [cx, p.y.to_f64() + 1.02, cz]
+                            add_beam_seg(mut st.render.beams, cam, a, b, 0.14f32, 1.4f32, outer)
+                            add_beam_seg(mut st.render.beams, cam, a, b, 0.05f32, 2.0f32, 0xFFFFFFE0u32)
+                            di += 1u64
+                        }
+                    }
+                } else if k == MK_BATTERY_BOX && !stack_is_empty(s0) {
+                    add_world_item(mut st.render.items, s0.item_hash, s0.meta_id, [cx, p.y.to_f64() + 0.92 + bob * 0.5, cz], quat_yaw(spin * 0.8), 0.65f32, marrow.ITEM_DISPLAY_FIXED)
+                } else if k == MK_RECONSTRUCTOR && !stack_is_empty(s0) {
+                    let f: u8 = st.machines[i].facing
+                    let (fx, fy, fz) = face_offset(f)
+                    add_world_item(
+                        mut st.render.items, s0.item_hash, s0.meta_id,
+                        [cx + fx.to_f64() * 0.52, cy + fy.to_f64() * 0.52, cz + fz.to_f64() * 0.52],
+                        quat_for_face(f), 0.55f32, marrow.ITEM_DISPLAY_FIXED,
+                    )
+                }
+            }
+        }
+        i += 1u64
+    }
+
+    // 2. Persistent Laser Relay beams.
+    let li: u64 = 0u64
+    while li < st.links.len() {
+        let lk: LaserLink = st.links[li]
+        if lk.a.dim == cam.dim && (!lk.invisible || see_invis) {
+            let a: [f64; 3] = [lk.a.x.to_f64() + 0.5, lk.a.y.to_f64() + 0.5, lk.a.z.to_f64() + 0.5]
+            let b: [f64; 3] = [lk.b.x.to_f64() + 0.5, lk.b.y.to_f64() + 0.5, lk.b.z.to_f64() + 0.5]
+            let alpha: u32 = if lk.invisible { 0x60u32 } else { 0xC8u32 }
+            let rgb: u32 = if lk.laser_type == LASER_ENERGY {
+                0xE83030u32
+            } else if lk.laser_type == LASER_FLUID {
+                0x2E80F4u32
+            } else {
+                0x36C94Eu32
+            }
+            add_beam_seg(mut st.render.beams, cam, a, b, 0.08f32, 1.3f32, (rgb << 8u32) | alpha)
+            add_beam_seg(mut st.render.beams, cam, a, b, 0.03f32, 2.0f32, 0xFFFFFF00u32 | alpha)
+        }
+        li += 1u64
+    }
+
+    // 3. Transient Atomic Reconstructor laser beams.
+    let bi: u64 = 0u64
+    while bi < st.beams.len() {
+        let bm: ActiveBeam = st.beams[bi]
+        if bm.dim == cam.dim && bm.ttl > 0i32 && bm.max_ttl > 0i32 {
+            let frac: f32 = bm.ttl.to_f32() / bm.max_ttl.to_f32()
+            let a_u: u32 = clamp_i32((frac * 240.0f32).to_i32(), 0i32, 255i32).to_u32()
+            let w: f32 = bm.width * (0.4f32 + 0.6f32 * frac)
+            add_beam_seg(mut st.render.beams, cam, bm.start, bm.end, w, 1.8f32, (bm.color_rgb << 8u32) | a_u)
+            add_beam_seg(mut st.render.beams, cam, bm.start, bm.end, w * 0.38f32, 2.5f32, 0xFFFFFF00u32 | a_u)
+        }
+        bi += 1u64
+    }
+
+    // 4. Flying items along Item Laser Relays.
+    let fi: u64 = 0u64
+    while fi < st.flying.len() {
+        let fl: FlyingItem = st.flying[fi]
+        if fl.dim == cam.dim && fl.max_age > 0i32 {
+            let u: f64 = (fl.age.to_f64() + cam.partial_tick.to_f64()) / fl.max_age.to_f64()
+            let uc: f64 = if u < 0.0 { 0.0 } else if u > 1.0 { 1.0 } else { u }
+            let px: f64 = fl.start[0] + (fl.end[0] - fl.start[0]) * uc
+            let py: f64 = fl.start[1] + (fl.end[1] - fl.start[1]) * uc
+            let pz: f64 = fl.start[2] + (fl.end[2] - fl.start[2]) * uc
+            add_world_item(mut st.render.items, fl.item_hash, fl.meta_id, [px, py, pz], quat_yaw(spin * 2.0), 0.32f32, marrow.ITEM_DISPLAY_FIXED)
+        }
+        fi += 1u64
+    }
+
+    // 5. Worms sitting on farmland.
+    let worm_h: u64 = aa_hash("worm")
+    let wi: u64 = 0u64
+    while wi < st.worms.len() {
+        let w: WormNode = st.worms[wi]
+        if w.pos.dim == cam.dim {
+            let wx: f64 = w.pos.x.to_f64() + 0.5
+            let wy: f64 = w.pos.y.to_f64() + 1.02 + fast_sin(t * 0.25 + wi.to_f64()) * 0.04
+            let wz: f64 = w.pos.z.to_f64() + 0.5
+            add_world_item(mut st.render.items, worm_h, 0u32, [wx, wy, wz], quat_yaw(fast_sin(t * 0.12) * 0.6), 0.45f32, marrow.ITEM_DISPLAY_FIXED)
+        }
+        wi += 1u64
+    }
+
+    if !st.render.beams.is_empty() {
+        marrow.Gpu.beam_draw(st.render.beams.view_of(), true)
+    }
+    if !st.render.lines.is_empty() {
+        marrow.Gpu.line_draw(st.render.lines.view_of(), false)
+    }
+    if !st.render.items.is_empty() {
+        let _ = marrow.Gpu.world_item_draw(st.render.items.view_of())
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "type": "marrow:custom_crafting",
+  "id": "actuallyadditions:quintuple_battery",
+  "category": "misc",
+  "pattern": [
+    " R ",
+    "ICI",
+    "III"
+  ],
+  "key": {
+    "C": "actuallyadditions:advanced_coil",
+    "I": "actuallyadditions:empowered_diamatine_crystal",
+    "R": "actuallyadditions:quadruple_battery"
+  },
+  "result": {
+    "id": "actuallyadditions:quintuple_battery"
+  }
+}

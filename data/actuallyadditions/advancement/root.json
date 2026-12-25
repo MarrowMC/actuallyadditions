@@ -1,0 +1,25 @@
+{
+  "criteria": {
+    "right_click": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "background": "minecraft:gui/advancements/backgrounds/stone",
+    "description": {
+      "translate": "achievement.actuallyadditions.openBooklet.desc"
+    },
+    "icon": {
+      "id": "actuallyadditions:booklet"
+    },
+    "title": {
+      "translate": "achievement.actuallyadditions.openBooklet"
+    }
+  },
+  "requirements": [
+    [
+      "right_click"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

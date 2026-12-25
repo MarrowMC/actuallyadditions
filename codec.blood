@@ -1,0 +1,876 @@
+namespace actuallyadditions
+
+// Canonical unwrapped `MCP1` item component codec (`actuallyadditions:data`,
+// `marrow:energy`, `marrow:bar`), `minecraft:container` helpers for Traveler's Sack
+// and Drill, versioned fail-closed `.msav` world save/load codec (`AAW1`), and
+// bounded `NetC2s` / `NetS2c` wire codecs.
+
+priv const ITEM_MAGIC: u32 = 0x3144_4141u32 // "AAD1"
+priv const SAVE_MAGIC: u32 = 0x3157_4141u32 // "AAW1"
+priv const SAVE_VERSION: u16 = 1u16
+priv const MAX_STR_BYTES: u64 = 128u64
+
+// Item data presence/boolean flags.
+/// `enabled` flag (Battery auto-charge, Magnet Ring disabled-when-true matching upstream).
+pub const IDF_ENABLED: u16 = 1u16 << 0u16
+/// `auto_insert` flag (Traveler's Sack / Void Sack).
+pub const IDF_AUTO_INSERT: u16 = 1u16 << 1u16
+/// `pulse_mode` flag (preserved on dropped machines).
+pub const IDF_PULSE_MODE: u16 = 1u16 << 2u16
+/// `pos` is present (Laser Wrench, Phantom Connector).
+pub const IDF_HAS_POS: u16 = 1u16 << 3u16
+/// `filler_first` is present.
+pub const IDF_HAS_F1: u16 = 1u16 << 4u16
+/// `filler_second` is present.
+pub const IDF_HAS_F2: u16 = 1u16 << 5u16
+/// `filler_cur` is present.
+pub const IDF_HAS_FC: u16 = 1u16 << 6u16
+/// `uuid` is present (Player Probe).
+pub const IDF_HAS_UUID: u16 = 1u16 << 7u16
+/// `filter` is present (Sack, Void Sack, Filter item).
+pub const IDF_HAS_FILTER: u16 = 1u16 << 8u16
+/// `fluid_a` or `fluid_b` is present (dropped tank machines).
+pub const IDF_HAS_FLUIDS: u16 = 1u16 << 9u16
+/// `coffee_effects` is present (brewed Coffee Cup).
+pub const IDF_HAS_COFFEE: u16 = 1u16 << 10u16
+
+// C2S packet opcodes (all validated server-side).
+/// Slot click: `[u8 op=1][u16 screen_id][u8 zone][u16 slot][u8 action][u8 arg]` (8 B).
+/// `zone`: 0=container, 1=player_inv(0..35), 2=filter_in, 3=filter_out.
+/// `action`: 0=LMB, 1=RMB, 2=shift, 3=hotbar_swap(arg=0..8), 4=drop(arg=0|1), 5=gather.
+pub const C2S_SLOT_CLICK: u8 = 1u8
+/// Button click: `[u8 op=2][u16 screen_id][u16 button_id][i32 value]` (9 B).
+pub const C2S_BUTTON: u8 = 2u8
+/// Close active screen: `[u8 op=3]` (1 B).
+pub const C2S_CLOSE_SCREEN: u8 = 3u8
+/// Set `item_tag` string: `[u8 op=4][u16 len][utf8...]` (3..=131 B).
+pub const C2S_SET_TAG: u8 = 4u8
+/// Hotkey trigger (e.g. `0` = open Crafter on a Stick): `[u8 op=5][u8 key_id]` (2 B).
+pub const C2S_HOTKEY: u8 = 5u8
+
+// S2C packet opcodes.
+/// Spawn transient 3D laser beam (61 B).
+pub const S2C_BEAM: u8 = 1u8
+/// Open/sync screen header: `[u8 op=2][u16 screen_id][i32 dim,x,y,z][u16 item_slot][u64 item_hash]` (29 B).
+pub const S2C_OPEN_SCREEN: u8 = 2u8
+/// Close client screen: `[u8 op=3]` (1 B).
+pub const S2C_CLOSE_SCREEN: u8 = 3u8
+
+/// Decoded per-item Actually Additions metadata (stored in unwrapped canonical `MCP1`).
+pub struct AaItemData {
+    /// Stored CF energy (mirrored in canonical `marrow:energy` + `marrow:bar`).
+    pub energy: i32
+    /// Bitmask of `IDF_*` flags.
+    pub flags: u16
+    /// Placer upgrade target hotbar slot (`-1` when unset, `0..=8` when set).
+    pub slot: i32
+    /// Water Bowl last X/Y for spill detection.
+    pub last_x: i32
+    /// Water Bowl last Y.
+    pub last_y: i32
+    /// Coffee Machine cached bean units (when broken).
+    pub misc_int: i32
+    /// Stored block position (Laser Wrench / Phantom Connector).
+    pub pos: BlockCoord
+    /// Handheld Filler selected block item hash.
+    pub filler_item: u64
+    /// Handheld Filler first corner.
+    pub f1: BlockCoord
+    /// Handheld Filler second corner.
+    pub f2: BlockCoord
+    /// Handheld Filler current cursor.
+    pub fc: BlockCoord
+    /// Player Probe UUID high.
+    pub uuid_hi: u64
+    /// Player Probe UUID low.
+    pub uuid_lo: u64
+    /// Player Probe player name or `item_tag` resource location string.
+    pub text: str
+    /// Preserved primary fluid hash & mB.
+    pub fluid_a_hash: u64
+    /// Preserved primary fluid amount (mB).
+    pub fluid_a_mb: i32
+    /// Preserved secondary fluid hash & mB.
+    pub fluid_b_hash: u64
+    /// Preserved secondary fluid amount (mB).
+    pub fluid_b_mb: i32
+    /// Optional ghost filter (Sack / Void Sack / Filter item).
+    pub filter: FilterState
+    /// Number of brewed coffee effects (`0..=8`).
+    pub coffee_count: u8
+    /// Up to 8 brewed coffee effects.
+    pub coffee: [CoffeeEffect; 8]
+}
+
+/// Returns a default empty `AaItemData`.
+pub fn item_data_default() -> AaItemData {
+    let zc: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 0i32, z: 0i32 }
+    let ze: CoffeeEffect = CoffeeEffect { effect_hash: 0u64, duration_sec: 0i32, amplifier: 0u8 }
+    AaItemData {
+        energy: 0i32,
+        flags: 0u16,
+        slot: -1i32,
+        last_x: 0i32,
+        last_y: 0i32,
+        misc_int: 0i32,
+        pos: zc,
+        filler_item: 0u64,
+        f1: zc,
+        f2: zc,
+        fc: zc,
+        uuid_hi: 0u64,
+        uuid_lo: 0u64,
+        text: "",
+        fluid_a_hash: 0u64,
+        fluid_a_mb: 0i32,
+        fluid_b_hash: 0u64,
+        fluid_b_mb: 0i32,
+        filter: filter_new(0u8, false),
+        coffee_count: 0u8,
+        coffee: [ze; 8],
+    }
+}
+
+/// Returns `true` when `d` holds no custom `actuallyadditions:data` fields (ignoring `energy`).
+pub fn item_data_is_empty(d: AaItemData) -> bool {
+    d.flags == 0u16 && d.slot == -1i32 && d.last_x == 0i32 && d.last_y == 0i32
+        && d.misc_int == 0i32 && d.filler_item == 0u64 && d.text.is_empty()
+        && d.fluid_a_mb == 0i32 && d.fluid_b_mb == 0i32 && d.coffee_count == 0u8
+}
+
+// --- Little-endian binary helpers ---
+
+priv fn put_i32(mut b: std.bytes.Bytes, v: i32) {
+    let u: u32 = if v >= 0i32 { v.to_u32() } else { (0x1_0000_0000i64 + v.to_i64()).to_u32() }
+    b.push_u32_le(u)
+}
+
+priv fn get_i32(raw: [u8], off: u64) -> i32 {
+    let u: u32 = wire.get_u32_le(raw, off)
+    if u >= 0x8000_0000u32 {
+        (u.to_i64() - 0x1_0000_0000i64).to_i32()
+    } else {
+        u.to_i32()
+    }
+}
+
+priv fn put_coord(mut b: std.bytes.Bytes, c: BlockCoord) {
+    put_i32(mut b, c.dim)
+    put_i32(mut b, c.x)
+    put_i32(mut b, c.y)
+    put_i32(mut b, c.z)
+}
+
+priv fn get_coord(raw: [u8], mut off: u64) -> Option<BlockCoord> {
+    if raw.len() - off < 16u64 { return .None }
+    let c: BlockCoord = BlockCoord {
+        dim: get_i32(raw, off),
+        x: get_i32(raw, off + 4u64),
+        y: get_i32(raw, off + 8u64),
+        z: get_i32(raw, off + 12u64),
+    }
+    off += 16u64
+    .Some(c)
+}
+
+priv fn put_str(mut b: std.bytes.Bytes, s: str) {
+    let n: u64 = if s.len() > MAX_STR_BYTES { s.floor_char_boundary(MAX_STR_BYTES) } else { s.len() }
+    b.push_u16_le(n.to_u16())
+    let i: u64 = 0u64
+    while i < n {
+        b.push_byte(s.byte(i))
+        i += 1u64
+    }
+}
+
+priv fn get_str(raw: [u8], mut off: u64) -> Option<str> {
+    if raw.len() - off < 2u64 { return .None }
+    let n: u64 = wire.get_u16_le(raw, off).to_u64()
+    off += 2u64
+    if n > MAX_STR_BYTES || raw.len() - off < n { return .None }
+    let .Ok { value } = (try std.text.from_utf8_slice(raw[off..(off + n)])) else { return .None }
+    off += n
+    .Some(move value)
+}
+
+priv fn put_filter(mut b: std.bytes.Bytes, f: FilterState) {
+    let sz: u8 = if f.size > 24u8 { 24u8 } else { f.size }
+    b.push_byte(sz)
+    b.push_byte(f.flags & 0x0Fu8)
+    let i: u64 = 0u64
+    while i < sz.to_u64() {
+        b.push_u64_le(f.items[i])
+        b.push_u32_le(f.metas[i])
+        b.push_u64_le(f.tags[i])
+        i += 1u64
+    }
+}
+
+priv fn get_filter(raw: [u8], mut off: u64) -> Option<FilterState> {
+    if raw.len() - off < 2u64 { return .None }
+    let sz: u8 = raw[off]
+    let fl: u8 = raw[off + 1u64]
+    off += 2u64
+    if sz > 24u8 || (fl & 0xF0u8) != 0u8 { return .None }
+    let need: u64 = sz.to_u64() * 20u64
+    if raw.len() - off < need { return .None }
+    let f: FilterState = filter_new(sz, false)
+    f.flags = fl
+    let i: u64 = 0u64
+    while i < sz.to_u64() {
+        f.items[i] = wire.get_u64_le(raw, off)
+        let mid: u32 = wire.get_u32_le(raw, off + 8u64)
+        f.metas[i] = if mid == marrow.META_ID_INVALID { 0u32 } else { mid }
+        f.tags[i] = wire.get_u64_le(raw, off + 12u64)
+        off += 20u64
+        i += 1u64
+    }
+    .Some(f)
+}
+
+/// Encodes `AaItemData` (excluding `energy`, stored in `marrow:energy`) into `AAD1` bytes.
+pub fn encode_item_data(d: AaItemData) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(64u64)
+    let fl: u16 = d.flags
+    if d.fluid_a_mb > 0i32 || d.fluid_b_mb > 0i32 { fl = fl | IDF_HAS_FLUIDS }
+    if d.coffee_count > 0u8 { fl = fl | IDF_HAS_COFFEE }
+    if d.filter.size > 0u8 { fl = fl | IDF_HAS_FILTER }
+    b.push_u32_le(ITEM_MAGIC)
+    b.push_u16_le(fl)
+    put_i32(mut b, d.slot)
+    put_i32(mut b, d.last_x)
+    put_i32(mut b, d.last_y)
+    put_i32(mut b, d.misc_int)
+    b.push_u64_le(d.filler_item)
+    put_str(mut b, d.text)
+    if (fl & IDF_HAS_POS) != 0u16 { put_coord(mut b, d.pos) }
+    if (fl & IDF_HAS_F1) != 0u16 { put_coord(mut b, d.f1) }
+    if (fl & IDF_HAS_F2) != 0u16 { put_coord(mut b, d.f2) }
+    if (fl & IDF_HAS_FC) != 0u16 { put_coord(mut b, d.fc) }
+    if (fl & IDF_HAS_UUID) != 0u16 {
+        b.push_u64_le(d.uuid_hi)
+        b.push_u64_le(d.uuid_lo)
+    }
+    if (fl & IDF_HAS_FLUIDS) != 0u16 {
+        b.push_u64_le(d.fluid_a_hash)
+        put_i32(mut b, d.fluid_a_mb)
+        b.push_u64_le(d.fluid_b_hash)
+        put_i32(mut b, d.fluid_b_mb)
+    }
+    if (fl & IDF_HAS_FILTER) != 0u16 { put_filter(mut b, d.filter) }
+    if (fl & IDF_HAS_COFFEE) != 0u16 {
+        let cc: u8 = if d.coffee_count > 8u8 { 8u8 } else { d.coffee_count }
+        b.push_byte(cc)
+        let i: u64 = 0u64
+        while i < cc.to_u64() {
+            b.push_u64_le(d.coffee[i].effect_hash)
+            put_i32(mut b, d.coffee[i].duration_sec)
+            b.push_byte(d.coffee[i].amplifier)
+            i += 1u64
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes `AAD1` bytes into `AaItemData` (fail-closed on truncation or invalid magic).
+pub fn decode_item_data(raw: [u8]) -> Option<AaItemData> {
+    if raw.len() < 32u64 || wire.get_u32_le(raw, 0u64) != ITEM_MAGIC { return .None }
+    let d: AaItemData = item_data_default()
+    let fl: u16 = wire.get_u16_le(raw, 4u64)
+    if (fl & 0xF800u16) != 0u16 { return .None }
+    d.flags = fl
+    d.slot = get_i32(raw, 6u64)
+    d.last_x = get_i32(raw, 10u64)
+    d.last_y = get_i32(raw, 14u64)
+    d.misc_int = get_i32(raw, 18u64)
+    d.filler_item = wire.get_u64_le(raw, 22u64)
+    let off: u64 = 30u64
+    let .Some(txt) = get_str(raw, mut off) else { return .None }
+    d.text = txt
+    if (fl & IDF_HAS_POS) != 0u16 {
+        let .Some(c) = get_coord(raw, mut off) else { return .None }
+        d.pos = c
+    }
+    if (fl & IDF_HAS_F1) != 0u16 {
+        let .Some(c) = get_coord(raw, mut off) else { return .None }
+        d.f1 = c
+    }
+    if (fl & IDF_HAS_F2) != 0u16 {
+        let .Some(c) = get_coord(raw, mut off) else { return .None }
+        d.f2 = c
+    }
+    if (fl & IDF_HAS_FC) != 0u16 {
+        let .Some(c) = get_coord(raw, mut off) else { return .None }
+        d.fc = c
+    }
+    if (fl & IDF_HAS_UUID) != 0u16 {
+        if raw.len() - off < 16u64 { return .None }
+        d.uuid_hi = wire.get_u64_le(raw, off)
+        d.uuid_lo = wire.get_u64_le(raw, off + 8u64)
+        off += 16u64
+    }
+    if (fl & IDF_HAS_FLUIDS) != 0u16 {
+        if raw.len() - off < 24u64 { return .None }
+        d.fluid_a_hash = wire.get_u64_le(raw, off)
+        d.fluid_a_mb = clamp_i32(get_i32(raw, off + 8u64), 0i32, 64000i32)
+        d.fluid_b_hash = wire.get_u64_le(raw, off + 12u64)
+        d.fluid_b_mb = clamp_i32(get_i32(raw, off + 20u64), 0i32, 64000i32)
+        off += 24u64
+    }
+    if (fl & IDF_HAS_FILTER) != 0u16 {
+        let .Some(f) = get_filter(raw, mut off) else { return .None }
+        d.filter = f
+    }
+    if (fl & IDF_HAS_COFFEE) != 0u16 {
+        if raw.len() - off < 1u64 { return .None }
+        let cc: u8 = raw[off]
+        off += 1u64
+        if cc > 8u8 || raw.len() - off < cc.to_u64() * 13u64 { return .None }
+        d.coffee_count = cc
+        let i: u64 = 0u64
+        while i < cc.to_u64() {
+            d.coffee[i] = CoffeeEffect {
+                effect_hash: wire.get_u64_le(raw, off),
+                duration_sec: clamp_i32(get_i32(raw, off + 8u64), 0i32, 72000i32),
+                amplifier: raw[off + 12u64],
+            }
+            off += 13u64
+            i += 1u64
+        }
+    }
+    if off != raw.len() { return .None }
+    .Some(move d)
+}
+
+/// Reads `AaItemData` (including canonical `marrow:energy`) from a raw `MCP1` patch.
+pub fn read_item_data_from_mcp1(raw: [u8]) -> AaItemData {
+    if raw.is_empty() || component.is_empty_canonical_patch(raw) {
+        return item_data_default()
+    }
+    let .Some(unwrapped) = component.unwrap_host_custom_data_mcp1(raw) else {
+        return item_data_default()
+    }
+    let .Some(patch) = component.decode_patch(unwrapped.view_of()) else {
+        return item_data_default()
+    }
+    let d: AaItemData = if patch.get_payload(COMP_KEY_AA_DATA) is .Some(dp) {
+        decode_item_data(dp) ?? item_data_default()
+    } else {
+        item_data_default()
+    }
+    if patch.get_payload(component.KEY_ENERGY) is .Some(ep) {
+        if component.decode_energy_i64(ep) is .Some(ev) {
+            if ev <= 0i64 { d.energy = 0i32 }
+            else if ev > 100_000_000i64 { d.energy = 100_000_000i32 }
+            else { d.energy = ev.to_i32() }
+        }
+    }
+    d
+}
+
+/// Writes `d` onto `base_raw` as an unwrapped canonical `MCP1` patch, preserving sibling components.
+/// When `energy_cap > 0`, writes canonical `marrow:energy` and `marrow:bar` (when `show_bar` is true).
+pub fn write_item_data_to_mcp1(base_raw: [u8], d: AaItemData, energy_cap: i32, show_bar: bool) -> Option<Vec<u8>> {
+    let patch: component.ComponentPatch = if base_raw.is_empty() || component.is_empty_canonical_patch(base_raw) {
+        component.ComponentPatch.new()
+    } else {
+        let .Some(unwrapped) = component.unwrap_host_custom_data_mcp1(base_raw) else { return .None }
+        let .Some(p) = component.decode_patch(unwrapped.view_of()) else { return .None }
+        p
+    }
+    if item_data_is_empty(d) {
+        let _ = patch.clear_key(COMP_KEY_AA_DATA)
+    } else {
+        let enc: Vec<u8> = encode_item_data(d)
+        patch.set_key(COMP_KEY_AA_DATA, enc.view_of())
+    }
+    if energy_cap > 0i32 {
+        let e: i32 = clamp_i32(d.energy, 0i32, energy_cap)
+        if e > 0i32 || show_bar {
+            let ep: Vec<u8> = component.encode_energy_i64(e.to_i64())
+            patch.set_key(component.KEY_ENERGY, ep.view_of())
+        } else {
+            let _ = patch.clear_key(component.KEY_ENERGY)
+        }
+        if show_bar {
+            let bar: [u8; 5] = component.encode_bar_payload(energy_bar_width(e, energy_cap), energy_bar_rgb(e, energy_cap))
+            patch.set_key(component.KEY_BAR, bar)
+        } else {
+            let _ = patch.clear_key(component.KEY_BAR)
+        }
+    }
+    if patch.is_empty() {
+        return .Some(component.empty_patch_bytes())
+    }
+    component.encode_patch_checked(patch)
+}
+
+/// Reads the full canonical `MCP1` patch bytes for `meta_id` from the live host.
+pub fn read_host_mcp1(meta_id: u32) -> Option<Vec<u8>> needs { marrow.WorldRead } {
+    if meta_id == component.META_ID_EMPTY {
+        return .Some(component.empty_patch_bytes())
+    }
+    if meta_id == marrow.META_ID_INVALID { return .None }
+    let sbuf: [u8; 1024] = [0u8; 1024]
+    let n: i64 = marrow.WorldRead.component_read(meta_id, 0u64, mut sbuf)
+    if n <= 0i64 || n.to_u64() > component.MAX_PATCH_BYTES { return .None }
+    let need: u64 = n.to_u64()
+    if need <= 1024u64 {
+        let out: Vec<u8> = Vec.with_capacity<u8>(need)
+        let i: u64 = 0u64
+        while i < need { out.push(sbuf[i]); i += 1u64 }
+        return .Some(move out)
+    }
+    let big: Vec<u8> = Vec.with_capacity<u8>(need)
+    let k: u64 = 0u64
+    while k < need { big.push(0u8); k += 1u64 }
+    let n2: i64 = marrow.WorldRead.component_read(meta_id, 0u64, mut big.items.slice_mut(0u64, need))
+    if n2 != n { return .None }
+    .Some(move big)
+}
+
+/// Reads `AaItemData` for a live `meta_id`.
+pub fn read_item_data(meta_id: u32) -> AaItemData needs { marrow.WorldRead } {
+    if meta_id == 0u32 || meta_id == marrow.META_ID_INVALID { return item_data_default() }
+    let .Some(raw) = read_host_mcp1(meta_id) else { return item_data_default() }
+    read_item_data_from_mcp1(raw.view_of())
+}
+
+/// Writes `d` onto `base_meta_id` and returns the new interned `meta_id` (unwrapped canonical `MCP1`).
+pub fn write_item_data(base_meta_id: u32, d: AaItemData, energy_cap: i32, show_bar: bool) -> Option<u32> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let base_raw: Vec<u8> = read_host_mcp1(base_meta_id) ?? component.empty_patch_bytes()
+    let .Some(next) = write_item_data_to_mcp1(base_raw.view_of(), d, energy_cap, show_bar) else { return .None }
+    if component.is_empty_canonical_patch(next.view_of()) {
+        return .Some(component.META_ID_EMPTY)
+    }
+    let mid: u32 = marrow.WorldWrite.component_merge(component.META_ID_EMPTY, next.view_of())
+    if mid == marrow.META_ID_INVALID { return .None }
+    .Some(mid)
+}
+
+/// Reads up to `count` (`<= 28`) slots from a stack's native `minecraft:container` component.
+pub fn read_item_container(meta_id: u32, count: u64, mut out: [AaStack; 28]) needs { marrow.WorldRead } {
+    let i: u64 = 0u64
+    while i < 28u64 { out[i] = stack_empty(); i += 1u64 }
+    if meta_id == 0u32 || meta_id == marrow.META_ID_INVALID { return }
+    let empty_cs: marrow.ContainerSlot = marrow.ContainerSlot {
+        slot: 0u16, flags: 0u16, count: 0u32, item_hash: 0u64,
+        meta_id: 0u32, damage: 0u32, max_damage: 0u32, pad0: 0u32,
+    }
+    let buf: [marrow.ContainerSlot; 28] = [empty_cs; 28]
+    let got: u32 = marrow.WorldRead.item_container_slots(meta_id, 0u32, mut buf)
+    let lim: u64 = if count > 28u64 { 28u64 } else { count }
+    let k: u64 = 0u64
+    while k < got.to_u64() && k < 28u64 {
+        let cs: marrow.ContainerSlot = buf[k]
+        if cs.slot.to_u64() < lim && cs.item_hash != 0u64 && cs.count > 0u32 {
+            out[cs.slot.to_u64()] = stack_new(cs.item_hash, cs.count.to_i32(), cs.meta_id)
+        }
+        k += 1u64
+    }
+}
+
+/// Writes `slots[0..count]` into `base_meta_id`'s native `minecraft:container` component.
+pub fn write_item_container(base_meta_id: u32, slots: [AaStack], count: u64) -> Option<u32> needs { marrow.WorldWrite } {
+    let lim: u64 = if count > slots.len() { slots.len() } else { count }
+    let vec: Vec<marrow.ContainerSlot> = Vec.new<marrow.ContainerSlot>()
+    let i: u64 = 0u64
+    while i < lim {
+        let s: AaStack = slots[i]
+        if !stack_is_empty(s) {
+            vec.push(marrow.ContainerSlot {
+                slot: i.to_u16(),
+                flags: 0u16,
+                count: s.count.to_u32(),
+                item_hash: s.item_hash,
+                meta_id: s.meta_id,
+                damage: 0u32,
+                max_damage: 0u32,
+                pad0: 0u32,
+            })
+        }
+        i += 1u64
+    }
+    let mid: u32 = marrow.WorldWrite.component_set_container(base_meta_id, vec.view_of())
+    if mid == marrow.META_ID_INVALID { return .None }
+    .Some(mid)
+}
+
+/// Computes the `DU_*` upgrade bitmask and optional placer hotbar slot (`-1` if none) for a Drill `meta_id`.
+pub fn read_drill_upgrades(meta_id: u32) -> (u16, i32) needs { marrow.WorldRead } {
+    let slots: [AaStack; 28] = [stack_empty(); 28]
+    read_item_container(meta_id, DRILL_SLOT_COUNT, mut slots)
+    let mask: u16 = 0u16
+    let pslot: i32 = -1i32
+    let i: u64 = 0u64
+    while i < DRILL_SLOT_COUNT {
+        let s: AaStack = slots[i]
+        if !stack_is_empty(s) {
+            let bit: u16 = drill_upgrade_bit(s.item_hash)
+            mask = mask | bit
+            if bit == DU_PLACER {
+                let ud: AaItemData = read_item_data(s.meta_id)
+                if ud.slot >= 0i32 && ud.slot <= 8i32 { pslot = ud.slot }
+            }
+        }
+        i += 1u64
+    }
+    (mask, pslot)
+}
+
+/// Synchronizes a Drill's `minecraft:tool` speed and `minecraft:enchantments` (Silk Touch / Fortune)
+/// onto `meta_id` via `component_intern_snbt` (returns `meta_id` unchanged if SNBT fails).
+pub fn sync_drill_components(meta_id: u32, energy: i32, upgrades: u16) -> u32 needs { marrow.WorldWrite } {
+    let use_cf: i32 = drill_energy_per_block(upgrades)
+    let powered: bool = energy >= use_cf
+    let spd_x10: i32 = if powered { (drill_mining_speed(upgrades) * 10.0f32).to_i32() } else { 1i32 }
+    let spd_int: i32 = spd_x10 / 10i32
+    let spd_frac: i32 = spd_x10 % 10i32
+    let ench_snbt: str = if powered && (upgrades & DU_SILK) != 0u16 {
+        "{\"minecraft:silk_touch\":1}"
+    } else if powered && (upgrades & DU_FORTUNE_1) != 0u16 {
+        if (upgrades & DU_FORTUNE_2) != 0u16 { "{\"minecraft:fortune\":3}" } else { "{\"minecraft:fortune\":1}" }
+    } else {
+        "{}"
+    }
+    let correct: str = if powered { "true" } else { "false" }
+    let snbt: str = "{\"minecraft:tool\":{damage_per_block:0,default_mining_speed:${if powered { "1.0" } else { "0.1" }}f,rules:[{blocks:\"#minecraft:incorrect_for_diamond_tool\",correct_for_drops:false},{blocks:\"#actuallyadditions:mineable/drill\",correct_for_drops:${correct},speed:${spd_int}.${spd_frac}f}]},\"minecraft:enchantments\":${ench_snbt}}"
+    let next: u32 = marrow.WorldWrite.component_intern_snbt(meta_id, marrow.SNBT_ITEM_COMPONENTS, snbt)
+    if next == marrow.META_ID_INVALID { meta_id } else { next }
+}
+
+// --- World Save/Load (`AAW1` v1) ---
+
+/// Encodes all persistent world state (machines, laser links, worms, player saves) into `AAW1` v1 bytes.
+/// Never encodes transient UI, open sessions, or carried stacks.
+pub fn encode_world_save(st: LiveState) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(256u64 + st.machines.len() * 256u64)
+    b.push_u32_le(SAVE_MAGIC)
+    b.push_u16_le(SAVE_VERSION)
+    b.push_u16_le(0u16)
+
+    // 1. Machines
+    let mc: u64 = if st.machines.len() > MAX_SAVED_MACHINES { MAX_SAVED_MACHINES } else { st.machines.len() }
+    b.push_u32_le(mc.to_u32())
+    let i: u64 = 0u64
+    while i < mc {
+        let m: view MachineNode = st.machines[i]
+        put_coord(mut b, m.pos)
+        b.push_byte(m.kind)
+        b.push_byte(m.facing)
+        let fl: u8 = (if m.pulse_mode { 1u8 } else { 0u8 })
+            | (if m.auto_split { 2u8 } else { 0u8 })
+            | (if m.ores_only { 4u8 } else { 0u8 })
+            | (if m.has_bound { 8u8 } else { 0u8 })
+            | (if m.lit { 16u8 } else { 0u8 })
+        b.push_byte(fl)
+        b.push_byte(m.relay_mode)
+        put_i32(mut b, m.priority)
+        put_i32(mut b, m.energy)
+        put_i32(mut b, m.prog1)
+        put_i32(mut b, m.prog2)
+        put_i32(mut b, m.aux1)
+        put_i32(mut b, m.aux2)
+        put_i32(mut b, m.range)
+        b.push_u64_le(m.tank_a.fluid_hash)
+        put_i32(mut b, m.tank_a.amount)
+        b.push_u64_le(m.tank_b.fluid_hash)
+        put_i32(mut b, m.tank_b.amount)
+        let sc: u8 = machine_spec(m.kind).slots
+        b.push_byte(sc)
+        let si: u64 = 0u64
+        while si < sc.to_u64() {
+            let s: AaStack = m.slots[si]
+            b.push_u64_le(s.item_hash)
+            put_i32(mut b, s.count)
+            b.push_u32_le(s.meta_id)
+            si += 1u64
+        }
+        put_filter(mut b, m.filter_in)
+        put_filter(mut b, m.filter_out)
+        if m.has_bound { put_coord(mut b, m.bound_pos) }
+        b.push_u64_le(m.owner_hi)
+        b.push_u64_le(m.owner_lo)
+        put_str(mut b, m.owner_name)
+        if m.kind == MK_FIREWORK_BOX {
+            put_i32(mut b, m.fw.int_play)
+            put_i32(mut b, m.fw.charge_amount)
+            put_i32(mut b, m.fw.flight_time)
+            put_i32(mut b, m.fw.trail_flicker_pct)
+            put_i32(mut b, m.fw.flicker_pct)
+            put_i32(mut b, m.fw.color_amount)
+            let ti: u64 = 0u64
+            while ti < 5u64 { put_i32(mut b, m.fw.type_pct[ti]); ti += 1u64 }
+            put_i32(mut b, m.fw.area)
+        }
+        i += 1u64
+    }
+
+    // 2. Laser links
+    let lc: u64 = if st.links.len() > MAX_SAVED_LINKS { MAX_SAVED_LINKS } else { st.links.len() }
+    b.push_u32_le(lc.to_u32())
+    let li: u64 = 0u64
+    while li < lc {
+        let lk: LaserLink = st.links[li]
+        put_coord(mut b, lk.a)
+        put_coord(mut b, lk.b)
+        b.push_byte(lk.laser_type)
+        b.push_byte(if lk.invisible { 1u8 } else { 0u8 })
+        li += 1u64
+    }
+
+    // 3. Worms
+    let wc: u64 = if st.worms.len() > MAX_SAVED_WORMS { MAX_SAVED_WORMS } else { st.worms.len() }
+    b.push_u32_le(wc.to_u32())
+    let wi: u64 = 0u64
+    while wi < wc {
+        let w: WormNode = st.worms[wi]
+        put_coord(mut b, w.pos)
+        put_i32(mut b, w.timer)
+        b.push_byte(if w.is_snail { 1u8 } else { 0u8 })
+        wi += 1u64
+    }
+
+    // 4. Player saves
+    let pc: u64 = if st.players.len() > MAX_SAVED_PLAYERS { MAX_SAVED_PLAYERS } else { st.players.len() }
+    b.push_u32_le(pc.to_u32())
+    let pi: u64 = 0u64
+    while pi < pc {
+        let p: PlayerSave = st.players[pi]
+        b.push_u64_le(p.uuid_hi)
+        b.push_u64_le(p.uuid_lo)
+        b.push_byte(if p.book_gotten { 1u8 } else { 0u8 })
+        put_i32(mut b, p.bat_wings_fly_time)
+        pi += 1u64
+    }
+
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes an `AAW1` v1 save blob into `st` atomically (leaves `st` untouched and returns `false` on any error).
+pub fn decode_world_save(raw: [u8], mut st: LiveState) -> bool {
+    if raw.len() < 24u64 { return false }
+    if wire.get_u32_le(raw, 0u64) != SAVE_MAGIC { return false }
+    if wire.get_u16_le(raw, 4u64) != SAVE_VERSION { return false }
+    let off: u64 = 8u64
+
+    let mc: u64 = wire.get_u32_le(raw, off).to_u64()
+    off += 4u64
+    if mc > MAX_SAVED_MACHINES || mc > (raw.len() - off) / 64u64 { return false }
+    let machines: Vec<MachineNode> = Vec.with_capacity<MachineNode>(mc)
+    let i: u64 = 0u64
+    while i < mc {
+        let .Some(pos) = get_coord(raw, mut off) else { return false }
+        if raw.len() - off < 57u64 { return false }
+        let kind: u8 = raw[off]
+        let facing: u8 = raw[off + 1u64]
+        let fl: u8 = raw[off + 2u64]
+        let rmode: u8 = raw[off + 3u64]
+        if kind == MK_NONE || kind > MK_MAX || facing > 5u8 || rmode > 2u8 { return false }
+        let m: MachineNode = machine_node_new(pos, kind, facing, st.cfg)
+        m.pulse_mode = (fl & 1u8) != 0u8
+        m.auto_split = (fl & 2u8) != 0u8
+        m.ores_only = (fl & 4u8) != 0u8
+        m.has_bound = (fl & 8u8) != 0u8
+        m.lit = (fl & 16u8) != 0u8
+        m.relay_mode = rmode
+        m.priority = clamp_i32(get_i32(raw, off + 4u64), -9999i32, 9999i32)
+        m.energy = clamp_i32(get_i32(raw, off + 8u64), 0i32, m.energy_cap)
+        m.prog1 = clamp_i32(get_i32(raw, off + 12u64), 0i32, 100_000_000i32)
+        m.prog2 = clamp_i32(get_i32(raw, off + 16u64), 0i32, 100_000_000i32)
+        m.aux1 = clamp_i32(get_i32(raw, off + 20u64), 0i32, 100_000_000i32)
+        m.aux2 = get_i32(raw, off + 24u64)
+        let saved_r: i32 = get_i32(raw, off + 28u64)
+        if saved_r > 0i32 && saved_r <= 256i32 { m.range = saved_r }
+        let fa_h: u64 = wire.get_u64_le(raw, off + 32u64)
+        let fa_a: i32 = clamp_i32(get_i32(raw, off + 40u64), 0i32, m.tank_a.cap)
+        if fa_h != 0u64 && fa_a > 0i32 { m.tank_a.fluid_hash = fa_h; m.tank_a.amount = fa_a }
+        let fb_h: u64 = wire.get_u64_le(raw, off + 44u64)
+        let fb_a: i32 = clamp_i32(get_i32(raw, off + 52u64), 0i32, m.tank_b.cap)
+        if fb_h != 0u64 && fb_a > 0i32 { m.tank_b.fluid_hash = fb_h; m.tank_b.amount = fb_a }
+        let sc: u8 = raw[off + 56u64]
+        off += 57u64
+        if sc > 12u8 || raw.len() - off < sc.to_u64() * 16u64 { return false }
+        let si: u64 = 0u64
+        while si < sc.to_u64() {
+            let ih: u64 = wire.get_u64_le(raw, off)
+            let cnt: i32 = get_i32(raw, off + 8u64)
+            let mid: u32 = wire.get_u32_le(raw, off + 12u64)
+            if cnt < 0i32 || cnt > 99i32 { return false }
+            if si < machine_spec(kind).slots.to_u64() {
+                m.slots[si] = stack_new(ih, cnt, if mid == marrow.META_ID_INVALID { 0u32 } else { mid })
+            }
+            off += 16u64
+            si += 1u64
+        }
+        let .Some(fi) = get_filter(raw, mut off) else { return false }
+        let .Some(fo) = get_filter(raw, mut off) else { return false }
+        m.filter_in = fi
+        m.filter_out = fo
+        if m.has_bound {
+            let .Some(bp) = get_coord(raw, mut off) else { return false }
+            m.bound_pos = bp
+        }
+        if raw.len() - off < 16u64 { return false }
+        m.owner_hi = wire.get_u64_le(raw, off)
+        m.owner_lo = wire.get_u64_le(raw, off + 8u64)
+        off += 16u64
+        let .Some(oname) = get_str(raw, mut off) else { return false }
+        m.owner_name = oname
+        if kind == MK_FIREWORK_BOX {
+            if raw.len() - off < 48u64 { return false }
+            m.fw.int_play = clamp_i32(get_i32(raw, off), 0i32, 6i32)
+            m.fw.charge_amount = clamp_i32(get_i32(raw, off + 4u64), 1i32, 6i32)
+            m.fw.flight_time = clamp_i32(get_i32(raw, off + 8u64), 1i32, 4i32)
+            m.fw.trail_flicker_pct = clamp_i32(get_i32(raw, off + 12u64), 0i32, 100i32)
+            m.fw.flicker_pct = clamp_i32(get_i32(raw, off + 16u64), 0i32, 100i32)
+            m.fw.color_amount = clamp_i32(get_i32(raw, off + 20u64), 1i32, 6i32)
+            let ti: u64 = 0u64
+            while ti < 5u64 {
+                m.fw.type_pct[ti] = clamp_i32(get_i32(raw, off + 24u64 + ti * 4u64), 0i32, 100i32)
+                ti += 1u64
+            }
+            m.fw.area = clamp_i32(get_i32(raw, off + 44u64), 0i32, 5i32)
+            off += 48u64
+        }
+        machines.push(move m)
+        i += 1u64
+    }
+
+    if raw.len() - off < 4u64 { return false }
+    let lc: u64 = wire.get_u32_le(raw, off).to_u64()
+    off += 4u64
+    if lc > MAX_SAVED_LINKS || lc > (raw.len() - off) / 34u64 { return false }
+    let links: Vec<LaserLink> = Vec.with_capacity<LaserLink>(lc)
+    let li: u64 = 0u64
+    while li < lc {
+        let .Some(a) = get_coord(raw, mut off) else { return false }
+        let .Some(bpos) = get_coord(raw, mut off) else { return false }
+        if raw.len() - off < 2u64 { return false }
+        let lt: u8 = raw[off]
+        let inv: u8 = raw[off + 1u64]
+        off += 2u64
+        if lt < LASER_ENERGY || lt > LASER_ITEM || inv > 1u8 { return false }
+        if a != bpos && a.dim == bpos.dim {
+            links.push(LaserLink { a, b: bpos, laser_type: lt, invisible: inv == 1u8 })
+        }
+        li += 1u64
+    }
+
+    if raw.len() - off < 4u64 { return false }
+    let wc: u64 = wire.get_u32_le(raw, off).to_u64()
+    off += 4u64
+    if wc > MAX_SAVED_WORMS || wc > (raw.len() - off) / 21u64 { return false }
+    let worms: Vec<WormNode> = Vec.with_capacity<WormNode>(wc)
+    let wi: u64 = 0u64
+    while wi < wc {
+        let .Some(wp) = get_coord(raw, mut off) else { return false }
+        if raw.len() - off < 5u64 { return false }
+        let tmr: i32 = clamp_i32(get_i32(raw, off), 0i32, 100_000_000i32)
+        let sn: u8 = raw[off + 4u64]
+        off += 5u64
+        if sn > 1u8 { return false }
+        worms.push(WormNode { pos: wp, entity_bits: 0u64, timer: tmr, is_snail: sn == 1u8 })
+        wi += 1u64
+    }
+
+    if raw.len() - off < 4u64 { return false }
+    let pc: u64 = wire.get_u32_le(raw, off).to_u64()
+    off += 4u64
+    if pc > MAX_SAVED_PLAYERS || pc > (raw.len() - off) / 21u64 { return false }
+    let players: Vec<PlayerSave> = Vec.with_capacity<PlayerSave>(pc)
+    let pi: u64 = 0u64
+    while pi < pc {
+        if raw.len() - off < 21u64 { return false }
+        let uhi: u64 = wire.get_u64_le(raw, off)
+        let ulo: u64 = wire.get_u64_le(raw, off + 8u64)
+        let bg: u8 = raw[off + 16u64]
+        let ft: i32 = clamp_i32(get_i32(raw, off + 17u64), 0i32, BAT_WINGS_MAX_FLY_TIME)
+        off += 21u64
+        if bg > 1u8 { return false }
+        players.push(PlayerSave { uuid_hi: uhi, uuid_lo: ulo, book_gotten: bg == 1u8, has_bat_wings: false, bat_wings_fly_time: ft })
+        pi += 1u64
+    }
+
+    if off != raw.len() { return false }
+    st.machines = move machines
+    st.links = move links
+    st.worms = move worms
+    st.players = move players
+    st.dirty = false
+    true
+}
+
+// --- C2S / S2C packet helpers ---
+
+/// Encodes a `C2S_SLOT_CLICK` packet (8 bytes).
+@budget(max_heap_allocs: 0)
+pub fn enc_c2s_slot_click(screen_id: u16, zone: u8, slot: u16, action: u8, arg: u8) -> [u8; 8] {
+    let out: [u8; 8] = [0u8; 8]
+    out[0u64] = C2S_SLOT_CLICK
+    wire.put_u16_le(mut out, 1u64, screen_id)
+    out[3u64] = zone
+    wire.put_u16_le(mut out, 4u64, slot)
+    out[6u64] = action
+    out[7u64] = arg
+    out
+}
+
+/// Encodes a `C2S_BUTTON` packet (9 bytes).
+@budget(max_heap_allocs: 0)
+pub fn enc_c2s_button(screen_id: u16, button_id: u16, value: i32) -> [u8; 9] {
+    let out: [u8; 9] = [0u8; 9]
+    out[0u64] = C2S_BUTTON
+    wire.put_u16_le(mut out, 1u64, screen_id)
+    wire.put_u16_le(mut out, 3u64, button_id)
+    let u: u32 = if value >= 0i32 { value.to_u32() } else { (0x1_0000_0000i64 + value.to_i64()).to_u32() }
+    wire.put_u32_le(mut out, 5u64, u)
+    out
+}
+
+/// Encodes a `C2S_SET_TAG` packet (bounded to `MAX_STR_BYTES`).
+pub fn enc_c2s_set_tag(tag_str: str) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(3u64 + tag_str.len())
+    b.push_byte(C2S_SET_TAG)
+    put_str(mut b, tag_str)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Encodes an `S2C_OPEN_SCREEN` packet (29 bytes).
+pub fn enc_s2c_open_screen(screen_id: u16, pos: BlockCoord, item_slot: u16, item_hash: u64) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(29u64)
+    b.push_byte(S2C_OPEN_SCREEN)
+    b.push_u16_le(screen_id)
+    put_coord(mut b, pos)
+    b.push_u16_le(item_slot)
+    b.push_u64_le(item_hash)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Decodes a signed 32-bit little-endian integer from a validated packet buffer.
+@budget(max_heap_allocs: 0)
+pub fn pkt_get_i32(raw: [u8], off: u64) -> i32 {
+    get_i32(raw, off)
+}
+
+/// Validates a `C2S_SET_TAG` string as a clean `namespace:path` identifier.
+pub fn is_valid_tag_id(s: str) -> bool {
+    if s.len() < 3u64 || s.len() > 120u64 { return false }
+    let colons: u64 = 0u64
+    let colon_pos: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c == 58u8 {
+            colons += 1u64
+            colon_pos = i
+        } else {
+            let ok_lo: bool = c >= 97u8 && c <= 122u8
+            let ok_dg: bool = c >= 48u8 && c <= 57u8
+            let ok_sym: bool = c == 95u8 || c == 45u8 || c == 46u8 || (colons == 1u64 && c == 47u8)
+            if !ok_lo && !ok_dg && !ok_sym { return false }
+        }
+        i += 1u64
+    }
+    colons == 1u64 && colon_pos > 0u64 && colon_pos + 1u64 < s.len()
+}

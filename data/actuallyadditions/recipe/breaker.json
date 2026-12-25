@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "#c:cobblestones",
+    "V": "actuallyadditions:void_crystal",
+    "X": "actuallyadditions:basic_coil"
+  },
+  "pattern": [
+    "CCC",
+    "CXV",
+    "CCC"
+  ],
+  "result": {
+    "id": "actuallyadditions:breaker"
+  }
+}

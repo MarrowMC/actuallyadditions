@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "cookingtime": 200,
+  "experience": 0.1,
+  "ingredient": "actuallyadditions:black_quartz_block",
+  "result": {
+    "id": "actuallyadditions:smooth_black_quartz_block"
+  },
+  "category": "blocks"
+}

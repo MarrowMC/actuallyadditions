@@ -1,0 +1,679 @@
+namespace actuallyadditions
+
+// Exact 1:1 machine recipe tables compiled from Ellpeck/ActuallyAdditions v1.3.26
+// (cd9d9c63254f471f966ee51b078afdf47af5f852) data/actuallyadditions/recipe/.
+// Built once on init into RecipeBook (owned inside boxed LiveState) so runtime
+// matching performs zero heap allocations.
+
+/// Single item-or-tag ingredient predicate keyed by canonical xxh64 hash.
+@derive(Copy, Eq)
+pub struct IngSpec {
+    /// True when `hash` is an item tag ID; false for an exact item ID.
+    pub is_tag: bool
+    /// Canonical `xxh64("ns:path", 0)`.
+    pub hash: u64
+}
+
+/// Atomic Reconstructor default conversion lens recipe (`actuallyadditions:laser`).
+@derive(Copy, Eq)
+pub struct LaserRecipe {
+    /// Input item or tag.
+    pub input: IngSpec
+    /// Output item hash.
+    pub out_item: u64
+    /// Output count per converted input item.
+    pub out_count: u32
+    /// Energy cost in CF per converted item or block.
+    pub energy: i32
+}
+
+/// Empowerer 4-stand multiblock recipe (`actuallyadditions:empowering`).
+@derive(Copy, Eq)
+pub struct EmpowerRecipe {
+    /// Center Empowerer base ingredient.
+    pub base: IngSpec
+    /// Four unordered Display Stand modifier ingredients.
+    pub mods: [IngSpec; 4]
+    /// Output item hash.
+    pub out_item: u64
+    /// Output count.
+    pub out_count: u32
+    /// Energy drawn from each of the 4 Display Stands (CF).
+    pub energy_per_stand: i32
+    /// Duration in ticks.
+    pub time: i32
+    /// Particle/beam RGB color (`0x00RRGGBB`).
+    pub color_rgb: u32
+}
+
+/// Crusher and Double Crusher recipe (`actuallyadditions:crushing`).
+@derive(Copy, Eq)
+pub struct CrushRecipe {
+    /// Input item or tag.
+    pub input: IngSpec
+    /// Primary output item hash.
+    pub out1: u64
+    /// Primary output count.
+    pub count1: u32
+    /// Primary output chance in basis points (`0..=10000`).
+    pub chance1_bps: u32
+    /// Optional secondary output item hash (`0` when absent).
+    pub out2: u64
+    /// Optional secondary output count.
+    pub count2: u32
+    /// Secondary output chance in basis points (`0..=10000`).
+    pub chance2_bps: u32
+}
+
+/// Lens of Color cycling recipe (`actuallyadditions:color_change`).
+@derive(Copy, Eq)
+pub struct ColorChangeRecipe {
+    /// Input item or tag.
+    pub input: IngSpec
+    /// Output item hash.
+    pub out_item: u64
+}
+
+/// Lens of the Miner weighted ore conversion (`actuallyadditions:mining_lens`).
+@derive(Copy, Eq)
+pub struct MiningLensRecipe {
+    /// Input stone/deepslate/netherrack item or tag.
+    pub input: IngSpec
+    /// Output ore block/item hash.
+    pub out_item: u64
+    /// Positive selection weight.
+    pub weight: u32
+    /// True when gated on an optional third-party mod (checked via `item_to_block`).
+    pub optional_mod: bool
+}
+
+/// One status effect granted by a Coffee Machine ingredient.
+@derive(Copy, Eq)
+pub struct CoffeeEffect {
+    /// Canonical `xxh64` of the `minecraft:mob_effect` ID (`0` when empty).
+    pub effect_hash: u64
+    /// Duration in seconds (multiplied by 20 when applied).
+    pub duration_sec: i32
+    /// Zero-based amplifier.
+    pub amplifier: u8
+}
+
+/// Coffee Machine additive ingredient (`actuallyadditions:coffee_ingredient`).
+@derive(Copy, Eq)
+pub struct CoffeeIngRecipe {
+    /// Input item or tag.
+    pub input: IngSpec
+    /// Maximum allowed amplifier (inclusive cap in upstream).
+    pub max_amplifier: u8
+    /// Number of valid entries in `effects` (`1..=3`).
+    pub effect_count: u8
+    /// Up to 3 effects added by this ingredient.
+    pub effects: [CoffeeEffect; 3]
+    /// Optional extra text tag (for example milk counter).
+    pub is_milk: bool
+}
+
+/// Oil Generator liquid fuel recipe (`actuallyadditions:liquid_fuel`).
+@derive(Copy, Eq)
+pub struct LiquidFuelRecipe {
+    /// Fluid ID hash.
+    pub fluid_hash: u64
+    /// Fluid consumed per burn cycle (mB).
+    pub amount_mb: i32
+    /// Burn duration in ticks.
+    pub burn_time: i32
+    /// Total CF produced over `burn_time`.
+    pub total_energy: i32
+}
+
+/// Fermenting Barrel recipe (`actuallyadditions:fermenting`).
+@derive(Copy, Eq)
+pub struct FermentRecipe {
+    /// Input fluid hash.
+    pub in_fluid: u64
+    /// Input fluid amount (mB).
+    pub in_mb: i32
+    /// Output fluid hash.
+    pub out_fluid: u64
+    /// Output fluid amount (mB).
+    pub out_mb: i32
+    /// Duration in ticks.
+    pub time: i32
+}
+
+/// Canola Press recipe (`actuallyadditions:pressing`).
+@derive(Copy, Eq)
+pub struct PressRecipe {
+    /// Input item or tag.
+    pub input: IngSpec
+    /// Output fluid hash.
+    pub out_fluid: u64
+    /// Output fluid amount (mB).
+    pub out_mb: i32
+}
+
+/// Built-in Actually Additions smelting recipe (pending GAP-ART-06 for full RecipeType.SMELTING).
+@derive(Copy, Eq)
+pub struct AaSmeltRecipe {
+    /// Input item or tag.
+    pub input: IngSpec
+    /// Output item hash.
+    pub out_item: u64
+    /// Output count.
+    pub out_count: u32
+}
+
+/// All pre-hashed Actually Additions machine recipe tables.
+pub struct RecipeBook {
+    /// 26 Atomic Reconstructor laser recipes.
+    pub laser: Vec<LaserRecipe>
+    /// 13 Empowerer recipes.
+    pub empower: Vec<EmpowerRecipe>
+    /// 49 Crusher recipes.
+    pub crushing: Vec<CrushRecipe>
+    /// 128 Lens of Color recipes.
+    pub color_change: Vec<ColorChangeRecipe>
+    /// 45 Lens of the Miner recipes (20 core + 25 optional-mod).
+    pub mining_lens: Vec<MiningLensRecipe>
+    /// 9 Coffee Machine ingredient recipes.
+    pub coffee: Vec<CoffeeIngRecipe>
+    /// 4 Oil Generator liquid fuel recipes.
+    pub liquid_fuel: Vec<LiquidFuelRecipe>
+    /// 1 Fermenting Barrel recipe.
+    pub fermenting: Vec<FermentRecipe>
+    /// 1 Canola Press recipe.
+    pub pressing: Vec<PressRecipe>
+    /// 3 Actually Additions smelting recipes (full smelting awaits GAP-ART-06).
+    pub aa_smelt: Vec<AaSmeltRecipe>
+}
+
+@budget(max_heap_allocs: 0)
+priv fn h(id: str) -> u64 {
+    prim.id_hash_full(id)
+}
+
+priv fn empty_ce() -> CoffeeEffect {
+    CoffeeEffect { effect_hash: 0u64, duration_sec: 0i32, amplifier: 0u8 }
+}
+
+priv fn fill_laser(mut v: Vec<LaserRecipe>) {
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:gems/diamond") }, out_item: h("actuallyadditions:diamatine_crystal"), out_count: 1u32, energy: 60i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:storage_blocks/diamond") }, out_item: h("actuallyadditions:diamatine_crystal_block"), out_count: 1u32, energy: 600i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:gems/emerald") }, out_item: h("actuallyadditions:emeradic_crystal"), out_count: 1u32, energy: 100i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:storage_blocks/emerald") }, out_item: h("actuallyadditions:emeradic_crystal_block"), out_count: 1u32, energy: 1000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:ingots/iron") }, out_item: h("actuallyadditions:enori_crystal"), out_count: 1u32, energy: 80i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:storage_blocks/iron") }, out_item: h("actuallyadditions:enori_crystal_block"), out_count: 1u32, energy: 800i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:gems/lapis") }, out_item: h("actuallyadditions:palis_crystal"), out_count: 1u32, energy: 40i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:storage_blocks/lapis") }, out_item: h("actuallyadditions:palis_crystal_block"), out_count: 1u32, energy: 400i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:dusts/redstone") }, out_item: h("actuallyadditions:restonia_crystal"), out_count: 1u32, energy: 40i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:storage_blocks/redstone") }, out_item: h("actuallyadditions:restonia_crystal_block"), out_count: 1u32, energy: 400i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("minecraft:coals") }, out_item: h("actuallyadditions:void_crystal"), out_count: 1u32, energy: 60i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:storage_blocks/coal") }, out_item: h("actuallyadditions:void_crystal_block"), out_count: 1u32, energy: 600i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:canola_seeds") }, out_item: h("actuallyadditions:crystallized_canola_seed"), out_count: 1u32, energy: 2000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:chiseled_quartz_block") }, out_item: h("actuallyadditions:ethetic_green_block"), out_count: 1u32, energy: 10i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:quartz_block") }, out_item: h("actuallyadditions:ethetic_white_block"), out_count: 1u32, energy: 10i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:laser_relay_item") }, out_item: h("actuallyadditions:laser_relay"), out_count: 1u32, energy: 2000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:laser_relay") }, out_item: h("actuallyadditions:laser_relay_fluids"), out_count: 1u32, energy: 2000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:laser_relay_fluids") }, out_item: h("actuallyadditions:laser_relay_item"), out_count: 1u32, energy: 2000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:rotten_flesh") }, out_item: h("minecraft:leather"), out_count: 1u32, energy: 20000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lens_of_certain_death") }, out_item: h("actuallyadditions:lens"), out_count: 1u32, energy: 5000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lens_of_detonation") }, out_item: h("actuallyadditions:lens_of_certain_death"), out_count: 1u32, energy: 5000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lens") }, out_item: h("actuallyadditions:lens_of_color"), out_count: 1u32, energy: 5000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lens_of_color") }, out_item: h("actuallyadditions:lens_of_detonation"), out_count: 1u32, energy: 5000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_mushroom") }, out_item: h("minecraft:nether_wart"), out_count: 1u32, energy: 150000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:quartz") }, out_item: h("minecraft:prismarine_shard"), out_count: 1u32, energy: 30000i32 })
+    v.push(LaserRecipe { input: IngSpec { is_tag: true, hash: h("c:sands") }, out_item: h("minecraft:soul_sand"), out_count: 1u32, energy: 20000i32 })
+}
+
+priv fn fill_empower(mut v: Vec<EmpowerRecipe>) {
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:diamatine_crystal") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/light_blue") }, IngSpec { is_tag: false, hash: h("minecraft:clay_ball") }, IngSpec { is_tag: false, hash: h("minecraft:clay_ball") }, IngSpec { is_tag: false, hash: h("minecraft:clay") }], out_item: h("actuallyadditions:empowered_diamatine_crystal"), out_count: 1u32, energy_per_stand: 5000i32, time: 50i32, color_rgb: 0x6387d2u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:diamatine_crystal_block") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/light_blue") }, IngSpec { is_tag: false, hash: h("minecraft:clay_ball") }, IngSpec { is_tag: false, hash: h("minecraft:clay_ball") }, IngSpec { is_tag: false, hash: h("minecraft:clay") }], out_item: h("actuallyadditions:empowered_diamatine_crystal_block"), out_count: 1u32, energy_per_stand: 50000i32, time: 500i32, color_rgb: 0x6387d2u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:emeradic_crystal") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/lime") }, IngSpec { is_tag: false, hash: h("minecraft:short_grass") }, IngSpec { is_tag: true, hash: h("minecraft:saplings") }, IngSpec { is_tag: true, hash: h("c:slime_balls") }], out_item: h("actuallyadditions:empowered_emeradic_crystal"), out_count: 1u32, energy_per_stand: 5000i32, time: 50i32, color_rgb: 0x354a18u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:emeradic_crystal_block") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/lime") }, IngSpec { is_tag: false, hash: h("minecraft:short_grass") }, IngSpec { is_tag: true, hash: h("minecraft:saplings") }, IngSpec { is_tag: true, hash: h("c:slime_balls") }], out_item: h("actuallyadditions:empowered_emeradic_crystal_block"), out_count: 1u32, energy_per_stand: 50000i32, time: 500i32, color_rgb: 0x354a18u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:crystallized_canola_seed") }, mods: [IngSpec { is_tag: false, hash: h("actuallyadditions:canola_seeds") }, IngSpec { is_tag: false, hash: h("actuallyadditions:canola_seeds") }, IngSpec { is_tag: false, hash: h("actuallyadditions:canola_seeds") }, IngSpec { is_tag: false, hash: h("actuallyadditions:canola_seeds") }], out_item: h("actuallyadditions:empowered_canola_seed"), out_count: 1u32, energy_per_stand: 1000i32, time: 30i32, color_rgb: 0xff5b4cu32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:enori_crystal") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/gray") }, IngSpec { is_tag: false, hash: h("minecraft:snowball") }, IngSpec { is_tag: false, hash: h("minecraft:stone_button") }, IngSpec { is_tag: true, hash: h("c:cobblestones") }], out_item: h("actuallyadditions:empowered_enori_crystal"), out_count: 1u32, energy_per_stand: 5000i32, time: 50i32, color_rgb: 0xccccccu32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:enori_crystal_block") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/gray") }, IngSpec { is_tag: false, hash: h("minecraft:snowball") }, IngSpec { is_tag: false, hash: h("minecraft:stone_button") }, IngSpec { is_tag: true, hash: h("c:cobblestones") }], out_item: h("actuallyadditions:empowered_enori_crystal_block"), out_count: 1u32, energy_per_stand: 50000i32, time: 500i32, color_rgb: 0xccccccu32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:palis_crystal") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/cyan") }, IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }, IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }, IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }], out_item: h("actuallyadditions:empowered_palis_crystal"), out_count: 1u32, energy_per_stand: 5000i32, time: 50i32, color_rgb: 0x253293u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:palis_crystal_block") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/cyan") }, IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }, IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }, IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }], out_item: h("actuallyadditions:empowered_palis_crystal_block"), out_count: 1u32, energy_per_stand: 50000i32, time: 500i32, color_rgb: 0x253293u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:restonia_crystal") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/red") }, IngSpec { is_tag: false, hash: h("minecraft:nether_brick") }, IngSpec { is_tag: true, hash: h("c:dusts/redstone") }, IngSpec { is_tag: false, hash: h("minecraft:brick") }], out_item: h("actuallyadditions:empowered_restonia_crystal"), out_count: 1u32, energy_per_stand: 5000i32, time: 50i32, color_rgb: 0x9e2b27u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:restonia_crystal_block") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/red") }, IngSpec { is_tag: false, hash: h("minecraft:nether_brick") }, IngSpec { is_tag: true, hash: h("c:dusts/redstone") }, IngSpec { is_tag: false, hash: h("minecraft:brick") }], out_item: h("actuallyadditions:empowered_restonia_crystal_block"), out_count: 1u32, energy_per_stand: 50000i32, time: 500i32, color_rgb: 0x9e2b27u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:void_crystal") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/black") }, IngSpec { is_tag: true, hash: h("minecraft:coals") }, IngSpec { is_tag: false, hash: h("minecraft:flint") }, IngSpec { is_tag: true, hash: h("c:stones") }], out_item: h("actuallyadditions:empowered_void_crystal"), out_count: 1u32, energy_per_stand: 5000i32, time: 50i32, color_rgb: 0x333333u32 })
+    v.push(EmpowerRecipe { base: IngSpec { is_tag: false, hash: h("actuallyadditions:void_crystal_block") }, mods: [IngSpec { is_tag: true, hash: h("c:dyes/black") }, IngSpec { is_tag: true, hash: h("minecraft:coals") }, IngSpec { is_tag: false, hash: h("minecraft:flint") }, IngSpec { is_tag: true, hash: h("c:stones") }], out_item: h("actuallyadditions:empowered_void_crystal_block"), out_count: 1u32, energy_per_stand: 50000i32, time: 500i32, color_rgb: 0x333333u32 })
+}
+
+priv fn fill_crushing(mut v: Vec<CrushRecipe>) {
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:allium") }, out1: h("minecraft:magenta_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:azure_bluet") }, out1: h("minecraft:light_gray_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:black_quartz_ore") }, out1: h("actuallyadditions:black_quartz"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blaze_rod") }, out1: h("minecraft:blaze_powder"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_orchid") }, out1: h("minecraft:light_blue_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:bone") }, out1: h("minecraft:bone_meal"), count1: 6u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:coal_block") }, out1: h("minecraft:coal"), count1: 9u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:coal_ore") }, out1: h("minecraft:coal"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cobblestone") }, out1: h("minecraft:sand"), count1: 1u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:copper_ore") }, out1: h("minecraft:raw_copper"), count1: 2u32, chance1_bps: 10000u32, out2: h("minecraft:raw_gold"), count2: 1u32, chance2_bps: 500u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cornflower") }, out1: h("minecraft:blue_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:dandelion") }, out1: h("minecraft:yellow_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_coal_ore") }, out1: h("minecraft:coal"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_copper_ore") }, out1: h("minecraft:raw_copper"), count1: 2u32, chance1_bps: 10000u32, out2: h("minecraft:raw_gold"), count2: 1u32, chance2_bps: 500u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_diamond_ore") }, out1: h("minecraft:diamond"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_emerald_ore") }, out1: h("minecraft:emerald"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_gold_ore") }, out1: h("minecraft:raw_gold"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_iron_ore") }, out1: h("minecraft:raw_iron"), count1: 2u32, chance1_bps: 10000u32, out2: h("minecraft:raw_gold"), count2: 1u32, chance2_bps: 2000u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_lapis_ore") }, out1: h("minecraft:lapis_lazuli"), count1: 12u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:deepslate_redstone_ore") }, out1: h("minecraft:redstone"), count1: 10u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:diamond_horse_armor") }, out1: h("minecraft:diamond"), count1: 6u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:diamond_ore") }, out1: h("minecraft:diamond"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:emerald_ore") }, out1: h("minecraft:emerald"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:glowstone") }, out1: h("minecraft:glowstone_dust"), count1: 4u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gold_ore") }, out1: h("minecraft:raw_gold"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:golden_horse_armor") }, out1: h("minecraft:raw_gold"), count1: 6u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gravel") }, out1: h("minecraft:flint"), count1: 1u32, chance1_bps: 10000u32, out2: h("minecraft:flint"), count2: 1u32, chance2_bps: 5000u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:iron_horse_armor") }, out1: h("minecraft:raw_iron"), count1: 6u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:iron_ore") }, out1: h("minecraft:raw_iron"), count1: 2u32, chance1_bps: 10000u32, out2: h("minecraft:raw_gold"), count2: 1u32, chance2_bps: 2000u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lapis_ore") }, out1: h("minecraft:lapis_lazuli"), count1: 12u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lilac") }, out1: h("minecraft:magenta_dye"), count1: 4u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lily_of_the_valley") }, out1: h("minecraft:white_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:nether_quartz_ore") }, out1: h("minecraft:quartz"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_tulip") }, out1: h("minecraft:orange_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:oxeye_daisy") }, out1: h("minecraft:light_gray_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:peony") }, out1: h("minecraft:pink_dye"), count1: 4u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_petals") }, out1: h("minecraft:pink_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_tulip") }, out1: h("minecraft:pink_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pitcher_plant") }, out1: h("minecraft:cyan_dye"), count1: 4u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:poppy") }, out1: h("minecraft:red_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:prismarine_shard") }, out1: h("minecraft:prismarine_crystals"), count1: 1u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_tulip") }, out1: h("minecraft:red_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:redstone_ore") }, out1: h("minecraft:redstone"), count1: 10u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:rice") }, out1: h("minecraft:sugar"), count1: 2u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:rose_bush") }, out1: h("minecraft:red_dye"), count1: 4u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:sugar_cane") }, out1: h("minecraft:sugar"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:sunflower") }, out1: h("minecraft:yellow_dye"), count1: 4u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_tulip") }, out1: h("minecraft:light_gray_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+    v.push(CrushRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:wither_rose") }, out1: h("minecraft:black_dye"), count1: 3u32, chance1_bps: 10000u32, out2: 0u64, count2: 0u32, chance2_bps: 0u32 })
+}
+
+priv fn fill_color_change(mut v: Vec<ColorChangeRecipe>) {
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_carpet") }, out_item: h("minecraft:black_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_dye") }, out_item: h("minecraft:black_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_glazed_terracotta") }, out_item: h("minecraft:black_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_stained_glass") }, out_item: h("minecraft:black_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_stained_glass_pane") }, out_item: h("minecraft:black_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_terracotta") }, out_item: h("minecraft:black_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:red_wool") }, out_item: h("minecraft:black_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_carpet") }, out_item: h("minecraft:blue_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_dye") }, out_item: h("minecraft:blue_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_glazed_terracotta") }, out_item: h("minecraft:blue_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_stained_glass") }, out_item: h("minecraft:blue_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_stained_glass_pane") }, out_item: h("minecraft:blue_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_terracotta") }, out_item: h("minecraft:blue_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:purple_wool") }, out_item: h("minecraft:blue_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_carpet") }, out_item: h("minecraft:brown_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_dye") }, out_item: h("minecraft:brown_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_glazed_terracotta") }, out_item: h("minecraft:brown_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_stained_glass") }, out_item: h("minecraft:brown_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_stained_glass_pane") }, out_item: h("minecraft:brown_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_terracotta") }, out_item: h("minecraft:brown_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blue_wool") }, out_item: h("minecraft:brown_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_carpet") }, out_item: h("minecraft:cyan_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_dye") }, out_item: h("minecraft:cyan_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_glazed_terracotta") }, out_item: h("minecraft:cyan_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_stained_glass") }, out_item: h("minecraft:cyan_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_stained_glass_pane") }, out_item: h("minecraft:cyan_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_terracotta") }, out_item: h("minecraft:cyan_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_gray_wool") }, out_item: h("minecraft:cyan_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_carpet") }, out_item: h("minecraft:gray_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_dye") }, out_item: h("minecraft:gray_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_glazed_terracotta") }, out_item: h("minecraft:gray_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_stained_glass") }, out_item: h("minecraft:gray_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_stained_glass_pane") }, out_item: h("minecraft:gray_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_terracotta") }, out_item: h("minecraft:gray_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pink_wool") }, out_item: h("minecraft:gray_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_carpet") }, out_item: h("minecraft:green_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_dye") }, out_item: h("minecraft:green_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_glazed_terracotta") }, out_item: h("minecraft:green_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_stained_glass") }, out_item: h("minecraft:green_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_stained_glass_pane") }, out_item: h("minecraft:green_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_terracotta") }, out_item: h("minecraft:green_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:brown_wool") }, out_item: h("minecraft:green_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_red") }, out_item: h("actuallyadditions:lamp_black") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_purple") }, out_item: h("actuallyadditions:lamp_blue") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_blue") }, out_item: h("actuallyadditions:lamp_brown") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_light_gray") }, out_item: h("actuallyadditions:lamp_cyan") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_pink") }, out_item: h("actuallyadditions:lamp_gray") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_brown") }, out_item: h("actuallyadditions:lamp_green") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_magenta") }, out_item: h("actuallyadditions:lamp_light_blue") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_gray") }, out_item: h("actuallyadditions:lamp_light_gray") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_yellow") }, out_item: h("actuallyadditions:lamp_lime") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_orange") }, out_item: h("actuallyadditions:lamp_magenta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_white") }, out_item: h("actuallyadditions:lamp_orange") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_lime") }, out_item: h("actuallyadditions:lamp_pink") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_cyan") }, out_item: h("actuallyadditions:lamp_purple") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_green") }, out_item: h("actuallyadditions:lamp_red") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_black") }, out_item: h("actuallyadditions:lamp_white") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:lamp_light_blue") }, out_item: h("actuallyadditions:lamp_yellow") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_carpet") }, out_item: h("minecraft:light_blue_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_dye") }, out_item: h("minecraft:light_blue_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_glazed_terracotta") }, out_item: h("minecraft:light_blue_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_stained_glass") }, out_item: h("minecraft:light_blue_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_stained_glass_pane") }, out_item: h("minecraft:light_blue_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_terracotta") }, out_item: h("minecraft:light_blue_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magenta_wool") }, out_item: h("minecraft:light_blue_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_carpet") }, out_item: h("minecraft:light_gray_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_dye") }, out_item: h("minecraft:light_gray_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_glazed_terracotta") }, out_item: h("minecraft:light_gray_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_stained_glass") }, out_item: h("minecraft:light_gray_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_stained_glass_pane") }, out_item: h("minecraft:light_gray_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_terracotta") }, out_item: h("minecraft:light_gray_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:gray_wool") }, out_item: h("minecraft:light_gray_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_carpet") }, out_item: h("minecraft:lime_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_dye") }, out_item: h("minecraft:lime_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_glazed_terracotta") }, out_item: h("minecraft:lime_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_stained_glass") }, out_item: h("minecraft:lime_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_stained_glass_pane") }, out_item: h("minecraft:lime_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_terracotta") }, out_item: h("minecraft:lime_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:yellow_wool") }, out_item: h("minecraft:lime_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_carpet") }, out_item: h("minecraft:magenta_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_dye") }, out_item: h("minecraft:magenta_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_glazed_terracotta") }, out_item: h("minecraft:magenta_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_stained_glass") }, out_item: h("minecraft:magenta_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_stained_glass_pane") }, out_item: h("minecraft:magenta_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_terracotta") }, out_item: h("minecraft:magenta_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:orange_wool") }, out_item: h("minecraft:magenta_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_carpet") }, out_item: h("minecraft:orange_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_dye") }, out_item: h("minecraft:orange_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_glazed_terracotta") }, out_item: h("minecraft:orange_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_stained_glass") }, out_item: h("minecraft:orange_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_stained_glass_pane") }, out_item: h("minecraft:orange_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_terracotta") }, out_item: h("minecraft:orange_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:white_wool") }, out_item: h("minecraft:orange_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_carpet") }, out_item: h("minecraft:pink_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_dye") }, out_item: h("minecraft:pink_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_glazed_terracotta") }, out_item: h("minecraft:pink_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_stained_glass") }, out_item: h("minecraft:pink_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_stained_glass_pane") }, out_item: h("minecraft:pink_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_terracotta") }, out_item: h("minecraft:pink_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:lime_wool") }, out_item: h("minecraft:pink_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_carpet") }, out_item: h("minecraft:purple_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_dye") }, out_item: h("minecraft:purple_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_glazed_terracotta") }, out_item: h("minecraft:purple_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_stained_glass") }, out_item: h("minecraft:purple_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_stained_glass_pane") }, out_item: h("minecraft:purple_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_terracotta") }, out_item: h("minecraft:purple_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:cyan_wool") }, out_item: h("minecraft:purple_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_carpet") }, out_item: h("minecraft:red_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_dye") }, out_item: h("minecraft:red_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_glazed_terracotta") }, out_item: h("minecraft:red_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_stained_glass") }, out_item: h("minecraft:red_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_stained_glass_pane") }, out_item: h("minecraft:red_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_terracotta") }, out_item: h("minecraft:red_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:green_wool") }, out_item: h("minecraft:red_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_carpet") }, out_item: h("minecraft:white_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_dye") }, out_item: h("minecraft:white_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_glazed_terracotta") }, out_item: h("minecraft:white_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_stained_glass") }, out_item: h("minecraft:white_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_stained_glass_pane") }, out_item: h("minecraft:white_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_terracotta") }, out_item: h("minecraft:white_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:black_wool") }, out_item: h("minecraft:white_wool") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_carpet") }, out_item: h("minecraft:yellow_carpet") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_dye") }, out_item: h("minecraft:yellow_dye") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_glazed_terracotta") }, out_item: h("minecraft:yellow_glazed_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_stained_glass") }, out_item: h("minecraft:yellow_stained_glass") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_stained_glass_pane") }, out_item: h("minecraft:yellow_stained_glass_pane") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_terracotta") }, out_item: h("minecraft:yellow_terracotta") })
+    v.push(ColorChangeRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:light_blue_wool") }, out_item: h("minecraft:yellow_wool") })
+}
+
+priv fn fill_mining_lens(mut v: Vec<MiningLensRecipe>) {
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_coal_ore"), weight: 2000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_copper_ore"), weight: 3000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_diamond_ore"), weight: 50u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_emerald_ore"), weight: 30u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_gold_ore"), weight: 500u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_iron_ore"), weight: 3000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_lapis_ore"), weight: 250u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:deepslate_ore_replaceables") }, out_item: h("minecraft:deepslate_redstone_ore"), weight: 200u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementalcraft:inert_crystal_ore"), weight: 500u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementsofpower:agate_ore"), weight: 25u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementsofpower:citrine_ore"), weight: 25u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementsofpower:onyx_ore"), weight: 25u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementsofpower:rubellite_ore"), weight: 25u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementsofpower:ruby_ore"), weight: 25u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("elementsofpower:sapphire_ore"), weight: 25u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("immersiveengineering:ore_silver"), weight: 1000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("mekanism:fluorite_ore"), weight: 1000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("mekanism:lead_ore"), weight: 2000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("mekanism:osmium_ore"), weight: 3000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("mekanism:tin_ore"), weight: 2000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("mekanism:uranium_ore"), weight: 500u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("modern_industrialization:antimony_ore"), weight: 1000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("modern_industrialization:lignite_coal_ore"), weight: 1500u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("modern_industrialization:monazite_ore"), weight: 100u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("modern_industrialization:nickel_ore"), weight: 2000u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("modern_industrialization:salt_ore"), weight: 500u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("c:ore_bearing_ground/netherrack") }, out_item: h("minecraft:ancient_debris"), weight: 1u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("c:ore_bearing_ground/netherrack") }, out_item: h("minecraft:nether_gold_ore"), weight: 500u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("c:ore_bearing_ground/netherrack") }, out_item: h("minecraft:nether_quartz_ore"), weight: 3000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("powah:uraninite_ore"), weight: 200u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("actuallyadditions:black_quartz_ore"), weight: 3000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:coal_ore"), weight: 5000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:copper_ore"), weight: 5000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:diamond_ore"), weight: 50u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:emerald_ore"), weight: 30u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:gold_ore"), weight: 500u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:iron_ore"), weight: 3000u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:lapis_ore"), weight: 250u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("minecraft:redstone_ore"), weight: 200u32, optional_mod: false })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("xycraft_world:aluminum_ore_stone"), weight: 250u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("xycraft_world:xychorium_ore_stone_blue"), weight: 300u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("xycraft_world:xychorium_ore_stone_dark"), weight: 300u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("xycraft_world:xychorium_ore_stone_green"), weight: 300u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("xycraft_world:xychorium_ore_stone_light"), weight: 300u32, optional_mod: true })
+    v.push(MiningLensRecipe { input: IngSpec { is_tag: true, hash: h("actuallyadditions:stone_ore_replaceables") }, out_item: h("xycraft_world:xychorium_ore_stone_red"), weight: 300u32, optional_mod: true })
+}
+
+priv fn fill_coffee(mut v: Vec<CoffeeIngRecipe>) {
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:blaze_powder") }, max_amplifier: 4u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:strength"), duration_sec: 15i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:fermented_spider_eye") }, max_amplifier: 2u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:invisibility"), duration_sec: 25i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:ghast_tear") }, max_amplifier: 3u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:regeneration"), duration_sec: 5i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:golden_carrot") }, max_amplifier: 2u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:night_vision"), duration_sec: 30i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:magma_cream") }, max_amplifier: 2u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:fire_resistance"), duration_sec: 20i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:milk_bucket") }, max_amplifier: 0u8, effect_count: 0u8, effects: [empty_ce(), empty_ce(), empty_ce()], is_milk: true })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: true, hash: h("c:milk") }, max_amplifier: 0u8, effect_count: 0u8, effects: [empty_ce(), empty_ce(), empty_ce()], is_milk: true })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:pufferfish") }, max_amplifier: 2u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:water_breathing"), duration_sec: 10i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+    v.push(CoffeeIngRecipe { input: IngSpec { is_tag: false, hash: h("minecraft:sugar") }, max_amplifier: 4u8, effect_count: 1u8, effects: [CoffeeEffect { effect_hash: h("minecraft:speed"), duration_sec: 30i32, amplifier: 0u8 }, empty_ce(), empty_ce()], is_milk: false })
+}
+
+/// Constructs the complete Actually Additions `RecipeBook`.
+pub fn build_recipe_book() -> RecipeBook {
+    let laser: Vec<LaserRecipe> = Vec.with_capacity<LaserRecipe>(26u64)
+    fill_laser(mut laser)
+    let empower: Vec<EmpowerRecipe> = Vec.with_capacity<EmpowerRecipe>(13u64)
+    fill_empower(mut empower)
+    let crushing: Vec<CrushRecipe> = Vec.with_capacity<CrushRecipe>(49u64)
+    fill_crushing(mut crushing)
+    let color_change: Vec<ColorChangeRecipe> = Vec.with_capacity<ColorChangeRecipe>(128u64)
+    fill_color_change(mut color_change)
+    let mining_lens: Vec<MiningLensRecipe> = Vec.with_capacity<MiningLensRecipe>(45u64)
+    fill_mining_lens(mut mining_lens)
+    let coffee: Vec<CoffeeIngRecipe> = Vec.with_capacity<CoffeeIngRecipe>(9u64)
+    fill_coffee(mut coffee)
+    let liquid_fuel: Vec<LiquidFuelRecipe> = Vec.with_capacity<LiquidFuelRecipe>(4u64)
+    liquid_fuel.push(LiquidFuelRecipe { fluid_hash: h("actuallyadditions:canola_oil"), amount_mb: 50i32, burn_time: 100i32, total_energy: 4000i32 })
+    liquid_fuel.push(LiquidFuelRecipe { fluid_hash: h("actuallyadditions:crystallized_oil"), amount_mb: 50i32, burn_time: 280i32, total_energy: 28000i32 })
+    liquid_fuel.push(LiquidFuelRecipe { fluid_hash: h("actuallyadditions:empowered_oil"), amount_mb: 50i32, burn_time: 400i32, total_energy: 48000i32 })
+    liquid_fuel.push(LiquidFuelRecipe { fluid_hash: h("actuallyadditions:refined_canola_oil"), amount_mb: 50i32, burn_time: 120i32, total_energy: 9600i32 })
+    let fermenting: Vec<FermentRecipe> = Vec.with_capacity<FermentRecipe>(1u64)
+    fermenting.push(FermentRecipe { in_fluid: h("actuallyadditions:canola_oil"), in_mb: 80i32, out_fluid: h("actuallyadditions:refined_canola_oil"), out_mb: 80i32, time: 100i32 })
+    let pressing: Vec<PressRecipe> = Vec.with_capacity<PressRecipe>(1u64)
+    pressing.push(PressRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:canola") }, out_fluid: h("actuallyadditions:canola_oil"), out_mb: 80i32 })
+    let aa_smelt: Vec<AaSmeltRecipe> = Vec.with_capacity<AaSmeltRecipe>(3u64)
+    aa_smelt.push(AaSmeltRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:black_quartz_ore") }, out_item: h("actuallyadditions:black_quartz"), out_count: 1u32 })
+    aa_smelt.push(AaSmeltRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:rice_dough") }, out_item: h("minecraft:bread"), out_count: 1u32 })
+    aa_smelt.push(AaSmeltRecipe { input: IngSpec { is_tag: false, hash: h("actuallyadditions:black_quartz_block") }, out_item: h("actuallyadditions:smooth_black_quartz_block"), out_count: 1u32 })
+    RecipeBook { laser, empower, crushing, color_change, mining_lens, coffee, liquid_fuel, fermenting, pressing, aa_smelt }
+}
+
+/// Tests whether `item_hash` satisfies `ing` using live `marrow.Data.tag_has` for tags.
+@budget(max_heap_allocs: 0)
+pub fn ing_matches(ing: IngSpec, item_hash: u64) -> bool needs { marrow.Data } {
+    if item_hash == 0u64 { return false }
+    if !ing.is_tag { return ing.hash == item_hash }
+    marrow.Data.tag_has(ing.hash, resource.ResourceKey { bits: item_hash })
+}
+
+/// Finds the first matching Atomic Reconstructor laser recipe for `item_hash`.
+@budget(max_heap_allocs: 0)
+pub fn match_laser(rb: RecipeBook, item_hash: u64) -> Option<LaserRecipe> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.laser.len() {
+        let r: LaserRecipe = rb.laser[i]
+        if ing_matches(r.input, item_hash) { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching Crusher recipe for `item_hash`.
+@budget(max_heap_allocs: 0)
+pub fn match_crushing(rb: RecipeBook, item_hash: u64) -> Option<CrushRecipe> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.crushing.len() {
+        let r: CrushRecipe = rb.crushing[i]
+        if ing_matches(r.input, item_hash) { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching Lens of Color recipe for `item_hash`.
+@budget(max_heap_allocs: 0)
+pub fn match_color_change(rb: RecipeBook, item_hash: u64) -> Option<ColorChangeRecipe> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.color_change.len() {
+        let r: ColorChangeRecipe = rb.color_change[i]
+        if ing_matches(r.input, item_hash) { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching Canola Press recipe for `item_hash`.
+@budget(max_heap_allocs: 0)
+pub fn match_pressing(rb: RecipeBook, item_hash: u64) -> Option<PressRecipe> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.pressing.len() {
+        let r: PressRecipe = rb.pressing[i]
+        if ing_matches(r.input, item_hash) { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching Fermenting Barrel recipe for `in_fluid`.
+@budget(max_heap_allocs: 0)
+pub fn match_fermenting(rb: RecipeBook, in_fluid: u64) -> Option<FermentRecipe> {
+    if in_fluid == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.fermenting.len() {
+        let r: FermentRecipe = rb.fermenting[i]
+        if r.in_fluid == in_fluid { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching Oil Generator liquid fuel recipe for `fluid_hash`.
+@budget(max_heap_allocs: 0)
+pub fn match_liquid_fuel(rb: RecipeBook, fluid_hash: u64) -> Option<LiquidFuelRecipe> {
+    if fluid_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.liquid_fuel.len() {
+        let r: LiquidFuelRecipe = rb.liquid_fuel[i]
+        if r.fluid_hash == fluid_hash { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the first matching Coffee Machine ingredient recipe for `item_hash`.
+@budget(max_heap_allocs: 0)
+pub fn match_coffee_ing(rb: RecipeBook, item_hash: u64) -> Option<CoffeeIngRecipe> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.coffee.len() {
+        let r: CoffeeIngRecipe = rb.coffee[i]
+        if ing_matches(r.input, item_hash) { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds a matching built-in AA smelting recipe (full RecipeType.SMELTING awaits GAP-ART-06).
+@budget(max_heap_allocs: 0)
+pub fn match_aa_smelt(rb: RecipeBook, item_hash: u64) -> Option<AaSmeltRecipe> needs { marrow.Data } {
+    if item_hash == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.aa_smelt.len() {
+        let r: AaSmeltRecipe = rb.aa_smelt[i]
+        if ing_matches(r.input, item_hash) { return .Some(r) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Exact 4x4 bipartite matching for unordered Empowerer Display Stand modifiers.
+@budget(max_heap_allocs: 0)
+priv fn match_4_mods(mods: [IngSpec; 4], stands: [u64; 4]) -> bool needs { marrow.Data } {
+    let ok: [bool; 16] = [false; 16]
+    let m: u64 = 0u64
+    while m < 4u64 {
+        let s: u64 = 0u64
+        while s < 4u64 {
+            ok[m * 4u64 + s] = ing_matches(mods[m], stands[s])
+            s += 1u64
+        }
+        m += 1u64
+    }
+    let a: u64 = 0u64
+    while a < 4u64 {
+        if ok[a] {
+            let b: u64 = 0u64
+            while b < 4u64 {
+                if b != a && ok[4u64 + b] {
+                    let c: u64 = 0u64
+                    while c < 4u64 {
+                        if c != a && c != b && ok[8u64 + c] {
+                            let d: u64 = 6u64 - a - b - c
+                            if ok[12u64 + d] { return true }
+                        }
+                        c += 1u64
+                    }
+                }
+                b += 1u64
+            }
+        }
+        a += 1u64
+    }
+    false
+}
+
+/// Finds the first matching Empowerer recipe for `base_item` and 4 unordered stand items.
+@budget(max_heap_allocs: 0)
+pub fn match_empower(rb: RecipeBook, base_item: u64, stands: [u64; 4]) -> Option<EmpowerRecipe> needs { marrow.Data } {
+    if base_item == 0u64 { return .None }
+    if stands[0] == 0u64 || stands[1] == 0u64 || stands[2] == 0u64 || stands[3] == 0u64 { return .None }
+    let i: u64 = 0u64
+    while i < rb.empower.len() {
+        let r: EmpowerRecipe = rb.empower[i]
+        if ing_matches(r.base, base_item) && match_4_mods(r.mods, stands) {
+            return .Some(r)
+        }
+        i += 1u64
+    }
+    .None
+}

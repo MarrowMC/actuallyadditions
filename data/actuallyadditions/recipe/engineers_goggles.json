@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "G": "#c:glass_blocks",
+    "I": "minecraft:iron_bars",
+    "R": "actuallyadditions:restonia_crystal"
+  },
+  "pattern": [
+    " R ",
+    "IGI"
+  ],
+  "result": {
+    "id": "actuallyadditions:engineers_goggles"
+  }
+}

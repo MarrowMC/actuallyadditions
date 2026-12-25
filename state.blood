@@ -1,0 +1,961 @@
+namespace actuallyadditions
+
+// Boxed live state (`StateAnchor` -> `std.Box<LiveState>`), machine node records,
+// laser relay graph, phantomface cycle-safe resolution, pure inventory/GUI click
+// conservation engine, and transient (never-persisted) client UI state.
+
+/// Maximum persisted machine nodes accepted from a save blob.
+pub const MAX_SAVED_MACHINES: u64 = 16384u64
+/// Maximum persisted laser links accepted from a save blob.
+pub const MAX_SAVED_LINKS: u64 = 32768u64
+/// Maximum persisted worm nodes accepted from a save blob.
+pub const MAX_SAVED_WORMS: u64 = 4096u64
+/// Maximum persisted player saves accepted from a save blob.
+pub const MAX_SAVED_PLAYERS: u64 = 4096u64
+/// Maximum active transient 3D laser beams queued for rendering.
+pub const MAX_ACTIVE_BEAMS: u64 = 256u64
+/// Maximum active traveling item particles on item laser relays.
+pub const MAX_FLYING_ITEMS: u64 = 128u64
+
+/// Firework Box customizable launch parameters (matches upstream `TileEntityFireworkBox`).
+@derive(Copy, Eq)
+pub struct FireworkCfg {
+    /// Random play/variance (`0..=6`, default 2).
+    pub int_play: i32
+    /// Number of firework stars per rocket (`1..=6`, default 2).
+    pub charge_amount: i32
+    /// Flight duration (`1..=4`, default 2).
+    pub flight_time: i32
+    /// Trail-or-flicker probability in percent (`0..=100`, default 65).
+    pub trail_flicker_pct: i32
+    /// Flicker probability in percent (`0..=100`, default 25).
+    pub flicker_pct: i32
+    /// Colors per star (`1..=6`, default 3).
+    pub color_amount: i32
+    /// Shape weights in percent (`small_ball`, `large_ball`, `star`, `creeper`, `burst`).
+    pub type_pct: [i32; 5]
+    /// Horizontal spawn spread radius (`0..=5`, default 2).
+    pub area: i32
+}
+
+/// Returns default `FireworkCfg`.
+@budget(max_heap_allocs: 0)
+pub fn firework_cfg_default() -> FireworkCfg {
+    FireworkCfg {
+        int_play: 2i32,
+        charge_amount: 2i32,
+        flight_time: 2i32,
+        trail_flicker_pct: 65i32,
+        flicker_pct: 25i32,
+        color_amount: 3i32,
+        type_pct: [100i32, 0i32, 0i32, 0i32, 0i32],
+        area: 2i32,
+    }
+}
+
+/// Authoritative server-side record for one placed Actually Additions machine/BE.
+pub struct MachineNode {
+    /// World coordinate.
+    pub pos: BlockCoord
+    /// `MK_*` discriminant (`1..=MK_MAX`).
+    pub kind: u8
+    /// Cached `DIR_*` facing (`0..=5`).
+    pub facing: u8
+    /// True when redstone pulse mode is enabled (vs deactivation mode).
+    pub pulse_mode: bool
+    /// True when currently powered by redstone.
+    pub rs_powered: bool
+    /// Previous tick's redstone powered state (for rising-edge pulse).
+    pub rs_prev: bool
+    /// True when `lit=true` was last pushed to the world blockstate.
+    pub lit: bool
+    /// Double Crusher / Powered Furnace auto-split toggle.
+    pub auto_split: bool
+    /// Vertical Digger ores-only mode toggle.
+    pub ores_only: bool
+    /// Laser relay `RELAY_MODE_*`.
+    pub relay_mode: u8
+    /// Item laser relay priority.
+    pub priority: i32
+    /// Stored energy in CF.
+    pub energy: i32
+    /// Effective energy capacity in CF.
+    pub energy_cap: i32
+    /// Primary timer / progress (slot 1 crush/smelt, burn time, process time, reconstructor cooldown).
+    pub prog1: i32
+    /// Secondary timer / progress (slot 2 crush/smelt, max burn time, disappear timer).
+    pub prog2: i32
+    /// Auxiliary integer (produce/t, coffee cache, XP solidified queued count, animal count, empower color).
+    pub aux1: i32
+    /// Secondary auxiliary integer (XP single-point remainder, farmer cursor, digger Y, empower max time).
+    pub aux2: i32
+    /// Active empowerer beam RGB (`0` when idle).
+    pub active_color: u32
+    /// Primary fluid tank.
+    pub tank_a: AaTank
+    /// Secondary fluid tank (Fermenting Barrel output).
+    pub tank_b: AaTank
+    /// Fixed 12-slot inventory (first `machine_spec(kind).slots` active).
+    pub slots: [AaStack; 12]
+    /// Primary ghost filter (Ranged Collector, Adv Item Relay inbound).
+    pub filter_in: FilterState
+    /// Secondary ghost filter (Adv Item Relay outbound).
+    pub filter_out: FilterState
+    /// True when `bound_pos` is set (Phantomfaces).
+    pub has_bound: bool
+    /// Bound target coordinate (Phantomfaces).
+    pub bound_pos: BlockCoord
+    /// Cached effective range (Phantomfaces, Player Interface, Vertical Digger, Farmer).
+    pub range: i32
+    /// Bound owner UUID high 64 bits (Player Interface, `0` = unbound).
+    pub owner_hi: u64
+    /// Bound owner UUID low 64 bits.
+    pub owner_lo: u64
+    /// Bound owner display name (Player Interface).
+    pub owner_name: str
+    /// Last emitted comparator level (`0..=15`, `255` = unsynced).
+    pub last_comp: u8
+    /// Last emitted sided weak redstone (Phantom Redstoneface).
+    pub last_weak: [u8; 6]
+    /// Last emitted sided strong redstone (Phantom Redstoneface).
+    pub last_strong: [u8; 6]
+    /// Firework Box parameters.
+    pub fw: FireworkCfg
+    /// Whether `PortBus` endpoints are currently registered in the host.
+    pub ports_registered: bool
+}
+
+/// Constructs a fresh `MachineNode` with exact upstream capacities and defaults.
+pub fn machine_node_new(pos: BlockCoord, kind: u8, facing: u8, cfg: AaConfig) -> MachineNode {
+    let sp: MachineSpec = machine_spec(kind)
+    let ecap: i32 = if kind == MK_RECONSTRUCTOR { cfg.reconstructor_power } else { sp.energy_cap }
+    let def_range: i32 = if is_phantom_kind(kind) {
+        PHANTOM_RANGE_DEFAULT
+    } else if kind == MK_PLAYER_INTERFACE {
+        PLAYER_IFACE_RANGE_DEFAULT
+    } else if kind == MK_FARMER {
+        cfg.farmer_area
+    } else if kind == MK_VERTICAL_DIGGER {
+        2i32
+    } else {
+        0i32
+    }
+    let fsize: u8 = if kind == MK_RANGED_COLLECTOR || kind == MK_RELAY_ITEM_ADV { 12u8 } else { 0u8 }
+    let empty_s: AaStack = stack_empty()
+    MachineNode {
+        pos,
+        kind,
+        facing: if facing < 6u8 { facing } else { DIR_NORTH },
+        pulse_mode: false,
+        rs_powered: false,
+        rs_prev: false,
+        lit: false,
+        auto_split: false,
+        ores_only: false,
+        relay_mode: RELAY_MODE_BOTH,
+        priority: 0i32,
+        energy: 0i32,
+        energy_cap: ecap,
+        prog1: if kind == MK_RECONSTRUCTOR { 100i32 } else { 0i32 },
+        prog2: 0i32,
+        aux1: 0i32,
+        aux2: 0i32,
+        active_color: 0u32,
+        tank_a: tank_new(sp.tank_a_cap),
+        tank_b: tank_new(sp.tank_b_cap),
+        slots: [empty_s; 12],
+        filter_in: filter_new(fsize, false),
+        filter_out: filter_new(if kind == MK_RELAY_ITEM_ADV { 12u8 } else { 0u8 }, false),
+        has_bound: false,
+        bound_pos: BlockCoord { dim: pos.dim, x: 0i32, y: 0i32, z: 0i32 },
+        range: def_range,
+        owner_hi: 0u64,
+        owner_lo: 0u64,
+        owner_name: "",
+        last_comp: 255u8,
+        last_weak: [0u8; 6],
+        last_strong: [0u8; 6],
+        fw: firework_cfg_default(),
+        ports_registered: false,
+    }
+}
+
+/// Undirected link between two same-type Laser Relays.
+@derive(Copy, Eq)
+pub struct LaserLink {
+    /// First relay coordinate.
+    pub a: BlockCoord
+    /// Second relay coordinate.
+    pub b: BlockCoord
+    /// `LASER_*` type (`1..=3`).
+    pub laser_type: u8
+    /// True when hidden by `laser_upgrade_invisibility` (visible with goggles/wrench).
+    pub invisible: bool
+}
+
+/// Transient 3D laser beam (Atomic Reconstructor shot, etc.).
+@derive(Copy, Eq)
+pub struct ActiveBeam {
+    /// Dimension ID.
+    pub dim: i32
+    /// Start world position.
+    pub start: [f64; 3]
+    /// End world position.
+    pub end: [f64; 3]
+    /// RGB color (`0x00RRGGBB`).
+    pub color_rgb: u32
+    /// Remaining lifetime in client ticks.
+    pub ttl: i32
+    /// Initial lifetime in client ticks.
+    pub max_ttl: i32
+    /// World-space beam width in blocks.
+    pub width: f32
+}
+
+/// Transient 3D item flying along an Item Laser Relay link.
+@derive(Copy, Eq)
+pub struct FlyingItem {
+    /// Dimension ID.
+    pub dim: i32
+    /// Start world position.
+    pub start: [f64; 3]
+    /// End world position.
+    pub end: [f64; 3]
+    /// Item hash.
+    pub item_hash: u64
+    /// Item `meta_id`.
+    pub meta_id: u32
+    /// Elapsed ticks.
+    pub age: i32
+    /// Total duration ticks.
+    pub max_age: i32
+}
+
+/// Tracked `actuallyadditions:worm` placed on farmland.
+@derive(Copy, Eq)
+pub struct WormNode {
+    /// Farmland block coordinate.
+    pub pos: BlockCoord
+    /// Live host entity ID (`0` if restored before respawn).
+    pub entity_bits: u64
+    /// Elapsed age in ticks.
+    pub timer: i32
+    /// True when named `"snail mail"` (renders snail model).
+    pub is_snail: bool
+}
+
+/// Per-player persistent data (matches upstream `PlayerData.PlayerSave`).
+@derive(Copy, Eq)
+pub struct PlayerSave {
+    /// Player UUID high 64 bits.
+    pub uuid_hi: u64
+    /// Player UUID low 64 bits.
+    pub uuid_lo: u64
+    /// True once the player received their first-craft booklet.
+    pub book_gotten: bool
+    /// True while Wings of the Bats flight is active.
+    pub has_bat_wings: bool
+    /// Accumulated Wings of the Bats fly ticks (`0..=800`).
+    pub bat_wings_fly_time: i32
+}
+
+/// Server-side open GUI session for one player (session-only, never persisted).
+pub struct OpenSession {
+    /// Player entity ID.
+    pub player_id: u32
+    /// Active `SCR_*` screen ID.
+    pub screen_id: u16
+    /// Backing machine coordinate (for `SCR_MACHINE`).
+    pub pos: BlockCoord
+    /// Backing player inventory slot (for item-backed screens: sack, void sack, drill, filter, item_tag).
+    pub item_slot: u16
+    /// Backing item hash (validated on every click to block swap dupes).
+    pub item_hash: u64
+    /// Server-authoritative cursor-carried stack (refunded on close/disconnect/death/break).
+    pub carried: AaStack
+}
+
+/// Session-only client UI state (cleared on world load and shutdown; zero ghost screens).
+pub struct ClientUiState {
+    /// Currently open `SCR_*` screen ID.
+    pub screen_id: u16
+    /// Backing machine coordinate.
+    pub pos: BlockCoord
+    /// Backing item slot (for item-backed screens).
+    pub item_slot: u16
+    /// Backing item hash.
+    pub item_hash: u64
+    /// Whether the config screen is currently open (supports opening over title/pause menus).
+    pub config_open: bool
+    /// Active config tab (`0` = Machines, `1` = Worldgen, `2` = Other/Client).
+    pub config_tab: u32
+    /// Config scroll offset.
+    pub config_scroll: f32
+    /// Editable text buffer for `SCR_ITEM_TAG` (and `SCR_CONFIG` if needed).
+    pub text_buf: str
+    /// Whether a text box is currently focused (for 2-step Escape).
+    pub text_focused: bool
+    /// Deferred local screen open (1-tick delay after `ChatScreen` client command).
+    pub pending_open_config: u8
+    /// Client-mirrored carried stack.
+    pub carried: AaStack
+    /// Client-mirrored item-backed container slots (up to 28 for `travelers_sack`, 5 for `drill`).
+    pub item_slots: [AaStack; 28]
+    /// Client-mirrored item-backed filter (for `travelers_sack`, `void_sack`, `filter`).
+    pub item_filter: FilterState
+    /// Client-mirrored `auto_insert` flag on open sack.
+    pub item_auto_insert: bool
+    /// Client-side animation tick counter.
+    pub anim_tick: u64
+    /// Last double-click / rapid-click guard timestamp (ticks).
+    pub last_click_tick: u64
+    /// True once host `gui_screen_open()` was observed for the current screen.
+    pub saw_host_open: bool
+    /// Client tick when the current screen was opened (guards open race).
+    pub opened_tick: u64
+}
+
+/// Returns a clean, closed `ClientUiState`.
+pub fn client_ui_new() -> ClientUiState {
+    ClientUiState {
+        screen_id: SCR_NONE,
+        pos: BlockCoord { dim: 0i32, x: 0i32, y: 0i32, z: 0i32 },
+        item_slot: 0u16,
+        item_hash: 0u64,
+        config_open: false,
+        config_tab: 0u32,
+        config_scroll: 0.0f32,
+        text_buf: "",
+        text_focused: false,
+        pending_open_config: 0u8,
+        carried: stack_empty(),
+        item_slots: [stack_empty(); 28],
+        item_filter: filter_new(0u8, false),
+        item_auto_insert: false,
+        anim_tick: 0u64,
+        last_click_tick: 0u64,
+        saw_host_open: false,
+        opened_tick: 0u64,
+    }
+}
+
+/// Reusable per-frame GPU batch scratch buffers (never allocates after warm-up).
+pub struct RenderScratch {
+    /// Additive laser beam segments.
+    pub beams: Vec<marrow.BeamSegment>
+    /// Wireframe line segments (drill AoE, filler box).
+    pub lines: Vec<marrow.BeamSegment>
+    /// Floating 3D world-space item instances.
+    pub items: Vec<marrow.WorldItemInstance>
+}
+
+/// Constructs empty `RenderScratch`.
+pub fn render_scratch_new() -> RenderScratch {
+    RenderScratch {
+        beams: Vec.new<marrow.BeamSegment>(),
+        lines: Vec.new<marrow.BeamSegment>(),
+        items: Vec.new<marrow.WorldItemInstance>(),
+    }
+}
+
+/// Top-level boxed runtime state for Actually Additions.
+pub struct LiveState {
+    /// Loaded configuration.
+    pub cfg: AaConfig
+    /// Pre-hashed 1:1 machine recipe tables.
+    pub recipes: RecipeBook
+    /// All placed machine/BE nodes.
+    pub machines: Vec<MachineNode>
+    /// All undirected Laser Relay links.
+    pub links: Vec<LaserLink>
+    /// All active `actuallyadditions:worm` nodes.
+    pub worms: Vec<WormNode>
+    /// Per-player persistent data.
+    pub players: Vec<PlayerSave>
+    /// Active server-side open GUI sessions.
+    pub sessions: Vec<OpenSession>
+    /// Active transient 3D laser beams.
+    pub beams: Vec<ActiveBeam>
+    /// Active transient 3D flying relay items.
+    pub flying: Vec<FlyingItem>
+    /// Session-only client UI state.
+    pub ui: ClientUiState
+    /// Reusable 3D render batch scratch.
+    pub render: RenderScratch
+    /// Deterministic PRNG state.
+    pub rng: u64
+    /// True when world state has unsaved changes.
+    pub dirty: bool
+    /// Re-entrancy guard depth for `PortBus` / Phantomface / Laser Relay forwarding.
+    pub port_depth: u8
+    /// Re-entrancy guard for Drill 3x3/5x5 cascading block breaks.
+    pub in_drill_break: bool
+    /// Monotonic server tick counter.
+    pub server_tick: u64
+    /// Cached `NET_CHAN_STR` (C2S) hash.
+    pub net_chan: u64
+    /// Cached `NET_S2C_STR` (S2C) hash.
+    pub net_s2c: u64
+    /// Cached `SAVE_KEY_WORLD_STR` hash.
+    pub save_key: u64
+    /// Cached `actuallyadditions:crafting_stick_open` keybind hash.
+    pub kb_crafter: u64
+    /// Cached `actuallyadditions:worm` entity `def_id` (`0xFFFF_FFFF` until resolved).
+    pub worm_def_id: u32
+    /// True once `on_init` has loaded config and seeded RNG.
+    pub initialized: bool
+}
+
+/// 8-byte `StateLease` anchor keeping `LiveState` off the 1 MiB JVM render-thread stack.
+pub struct StateAnchor {
+    /// Heap-boxed `LiveState`.
+    pub inner: std.Box<LiveState>
+}
+
+/// Allocates a fresh `LiveState`.
+pub fn live_state_new() -> LiveState {
+    LiveState {
+        cfg: config_default(),
+        recipes: build_recipe_book(),
+        machines: Vec.new<MachineNode>(),
+        links: Vec.new<LaserLink>(),
+        worms: Vec.new<WormNode>(),
+        players: Vec.new<PlayerSave>(),
+        sessions: Vec.new<OpenSession>(),
+        beams: Vec.new<ActiveBeam>(),
+        flying: Vec.new<FlyingItem>(),
+        ui: client_ui_new(),
+        render: render_scratch_new(),
+        rng: 0xA4DD_1710_2026_0326u64,
+        dirty: false,
+        port_depth: 0u8,
+        in_drill_break: false,
+        server_tick: 0u64,
+        net_chan: id_h(NET_CHAN_STR),
+        net_s2c: id_h(NET_S2C_STR),
+        save_key: id_h(SAVE_KEY_WORLD_STR),
+        kb_crafter: aa_hash(AA_KB_CRAFTER),
+        worm_def_id: 0xFFFF_FFFFu32,
+        initialized: false,
+    }
+}
+
+/// Allocates a fresh `StateAnchor`.
+pub fn new_state_anchor() -> StateAnchor {
+    StateAnchor { inner: std.Box.new<LiveState>(live_state_new()) }
+}
+
+/// Clears all transient UI, session, and VFX state (called on world load and shutdown).
+pub fn clear_transient_state(mut st: LiveState) {
+    st.sessions.clear()
+    st.beams.clear()
+    st.flying.clear()
+    st.ui = client_ui_new()
+    st.port_depth = 0u8
+    st.in_drill_break = false
+}
+
+/// Finds the index of the `MachineNode` at `pos`, or `.None`.
+@budget(max_heap_allocs: 0)
+pub fn find_machine(machines: [MachineNode], pos: BlockCoord) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < machines.len() {
+        if machines[i].pos == pos { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds the index of `player_id`'s open `OpenSession`, or `.None`.
+@budget(max_heap_allocs: 0)
+pub fn find_session(sessions: [OpenSession], player_id: u32) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < sessions.len() {
+        if sessions[i].player_id == player_id { return .Some(i) }
+        i += 1u64
+    }
+    .None
+}
+
+/// Finds or creates a `PlayerSave` entry index for `(uuid_hi, uuid_lo)`.
+pub fn get_or_create_player_save(mut players: Vec<PlayerSave>, uuid_hi: u64, uuid_lo: u64) -> u64 {
+    let i: u64 = 0u64
+    while i < players.len() {
+        if players[i].uuid_hi == uuid_hi && players[i].uuid_lo == uuid_lo {
+            return i
+        }
+        i += 1u64
+    }
+    let idx: u64 = players.len()
+    players.push(PlayerSave {
+        uuid_hi, uuid_lo,
+        book_gotten: false,
+        has_bat_wings: false,
+        bat_wings_fly_time: 0i32,
+    })
+    idx
+}
+
+/// Removes a `MachineNode` at `idx` using swap-remove, plus any incident `LaserLink`s.
+pub fn remove_machine_at(mut st: LiveState, idx: u64) -> Option<MachineNode> {
+    if idx >= st.machines.len() { return .None }
+    let pos: BlockCoord = st.machines[idx].pos
+    remove_links_for(mut st.links, pos)
+    let last: u64 = st.machines.len() - 1u64
+    let removed: MachineNode = if idx == last {
+        let .Ok { value } = (try st.machines.pop()) else { return .None }
+        value
+    } else {
+        let .Ok { value } = (try st.machines.pop()) else { return .None }
+        let old: MachineNode = std.mem.replace<MachineNode>(mut st.machines[idx], move value)
+        old
+    }
+    st.dirty = true
+    .Some(move removed)
+}
+
+/// Removes all `LaserLink`s touching `pos`.
+pub fn remove_links_for(mut links: Vec<LaserLink>, pos: BlockCoord) {
+    let i: u64 = 0u64
+    while i < links.len() {
+        if links[i].a == pos || links[i].b == pos {
+            let last: u64 = links.len() - 1u64
+            if i < last {
+                links[i] = links[last]
+            }
+            let _ = try links.pop()
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+/// Returns the effective max link range for a Laser Relay node (15 or 35 with range upgrade).
+@budget(max_heap_allocs: 0)
+pub fn relay_max_range(m: MachineNode) -> i32 {
+    if m.slots[0].item_hash == aa_hash("laser_upgrade_range") && m.slots[0].count > 0i32 {
+        RELAY_RANGE_UPGRADED
+    } else {
+        RELAY_RANGE_DEFAULT
+    }
+}
+
+/// Returns `true` when a Laser Relay has `laser_upgrade_invisibility` installed.
+@budget(max_heap_allocs: 0)
+pub fn relay_is_invisible(m: MachineNode) -> bool {
+    m.slots[0].item_hash == aa_hash("laser_upgrade_invisibility") && m.slots[0].count > 0i32
+}
+
+/// Toggles an undirected `LaserLink` between `a` and `b`.
+/// Returns `1` if connected, `2` if disconnected, `0` if invalid (self, type mismatch, or out of range).
+pub fn toggle_laser_link(mut st: LiveState, a: BlockCoord, b: BlockCoord) -> u8 {
+    if a == b || a.dim != b.dim { return 0u8 }
+    let .Some(ia) = find_machine(st.machines.view_of(), a) else { return 0u8 }
+    let .Some(ib) = find_machine(st.machines.view_of(), b) else { return 0u8 }
+    let ta: u8 = laser_type_for_kind(st.machines[ia].kind)
+    let tb: u8 = laser_type_for_kind(st.machines[ib].kind)
+    if ta == LASER_NONE || ta != tb { return 0u8 }
+    // Check existing link -> disconnect
+    let i: u64 = 0u64
+    while i < st.links.len() {
+        let lk: LaserLink = st.links[i]
+        if (lk.a == a && lk.b == b) || (lk.a == b && lk.b == a) {
+            let last: u64 = st.links.len() - 1u64
+            if i < last { st.links[i] = st.links[last] }
+            let _ = try st.links.pop()
+            st.dirty = true
+            return 2u8
+        }
+        i += 1u64
+    }
+    let ra: i32 = relay_max_range(st.machines[ia])
+    let rb: i32 = relay_max_range(st.machines[ib])
+    let rmax: i64 = (if ra < rb { ra } else { rb }).to_i64()
+    if coord_dist_sq(a, b) > rmax * rmax { return 0u8 }
+    if st.links.len() >= MAX_SAVED_LINKS { return 0u8 }
+    let inv: bool = relay_is_invisible(st.machines[ia]) || relay_is_invisible(st.machines[ib])
+    st.links.push(LaserLink { a, b, laser_type: ta, invisible: inv })
+    st.dirty = true
+    1u8
+}
+
+/// Refreshes `invisible` and prunes over-range links incident to `pos` after an upgrade change.
+pub fn refresh_relay_links(mut st: LiveState, pos: BlockCoord) {
+    let i: u64 = 0u64
+    while i < st.links.len() {
+        let lk: LaserLink = st.links[i]
+        if lk.a == pos || lk.b == pos {
+            let oa: Option<u64> = find_machine(st.machines.view_of(), lk.a)
+            let ob: Option<u64> = find_machine(st.machines.view_of(), lk.b)
+            let keep: bool = false
+            if oa is .Some(ia) {
+                if ob is .Some(ib) {
+                    let ra: i32 = relay_max_range(st.machines[ia])
+                    let rb: i32 = relay_max_range(st.machines[ib])
+                    let rmax: i64 = (if ra < rb { ra } else { rb }).to_i64()
+                    if coord_dist_sq(lk.a, lk.b) <= rmax * rmax {
+                        st.links[i].invisible = relay_is_invisible(st.machines[ia]) || relay_is_invisible(st.machines[ib])
+                        keep = true
+                    }
+                }
+            }
+            if !keep {
+                let last: u64 = st.links.len() - 1u64
+                if i < last { st.links[i] = st.links[last] }
+                let _ = try st.links.pop()
+                st.dirty = true
+            } else {
+                i += 1u64
+            }
+        } else {
+            i += 1u64
+        }
+    }
+}
+
+/// Collects the connected-component machine indices of the Laser Relay network containing `start_idx`
+/// into caller-provided fixed array `out` (zero heap allocations, strict cycle/visited guard).
+@budget(max_heap_allocs: 0)
+pub fn collect_relay_network(
+    machines: [MachineNode],
+    links: [LaserLink],
+    start_idx: u64,
+    mut out: [u64; 128],
+) -> u64 {
+    if start_idx >= machines.len() { return 0u64 }
+    let ltype: u8 = laser_type_for_kind(machines[start_idx].kind)
+    if ltype == LASER_NONE { return 0u64 }
+    out[0u64] = start_idx
+    let count: u64 = 1u64
+    let head: u64 = 0u64
+    while head < count && count < 128u64 {
+        let cur_pos: BlockCoord = machines[out[head]].pos
+        head += 1u64
+        let li: u64 = 0u64
+        while li < links.len() && count < 128u64 {
+            let lk: LaserLink = links[li]
+            if lk.laser_type == ltype && (lk.a == cur_pos || lk.b == cur_pos) {
+                let other: BlockCoord = if lk.a == cur_pos { lk.b } else { lk.a }
+                if find_machine(machines, other) is .Some(oi) {
+                    if laser_type_for_kind(machines[oi].kind) == ltype {
+                        let seen: bool = false
+                        let k: u64 = 0u64
+                        while k < count {
+                            if out[k] == oi { seen = true; break }
+                            k += 1u64
+                        }
+                        if !seen {
+                            out[count] = oi
+                            count += 1u64
+                        }
+                    }
+                }
+            }
+            li += 1u64
+        }
+    }
+    count
+}
+
+/// Resolves a Phantomface's bound target with strict self, range, and cycle/chain protection.
+/// Returns `.None` if unbound, out of range, cross-dimension, self-bound, or chained into a cycle
+/// (or another Phantomface beyond `MAX_PORT_DEPTH`).
+@budget(max_heap_allocs: 0)
+pub fn resolve_phantom_target(machines: [MachineNode], start_idx: u64) -> Option<BlockCoord> {
+    if start_idx >= machines.len() { return .None }
+    let visited: [u64; 8] = [0u64; 8]
+    let vlen: u64 = 0u64
+    let cur: u64 = start_idx
+    while vlen < 4u64 {
+        let m_kind: u8 = machines[cur].kind
+        if !is_phantom_kind(m_kind) { return .Some(machines[cur].pos) }
+        if !machines[cur].has_bound { return .None }
+        let tgt: BlockCoord = machines[cur].bound_pos
+        let src: BlockCoord = machines[cur].pos
+        if tgt == src || tgt.dim != src.dim { return .None }
+        let r: i64 = (if machines[cur].range <= 0i32 { PHANTOM_RANGE_DEFAULT } else { machines[cur].range }).to_i64()
+        if coord_dist_sq(src, tgt) > r * r { return .None }
+        visited[vlen] = cur
+        vlen += 1u64
+        // Upstream forbids binding a phantomface directly to another phantomface of the same proxy loop;
+        // if target is a non-phantom machine or vanilla block, return it immediately.
+        let .Some(next_idx) = find_machine(machines, tgt) else { return .Some(tgt) }
+        if !is_phantom_kind(machines[next_idx].kind) { return .Some(tgt) }
+        // Reject cycles and phantom-to-phantom chaining (matches upstream `!(tile instanceof TileEntityPhantomface)`).
+        let k: u64 = 0u64
+        while k < vlen {
+            if visited[k] == next_idx { return .None }
+            k += 1u64
+        }
+        return .None
+    }
+    .None
+}
+
+/// Computes exact energy loss deduction for a Laser Relay transfer (never creates energy).
+/// Returns `(delivered, loss)` such that `delivered + loss <= requested` and `delivered >= 0`.
+@budget(max_heap_allocs: 0)
+pub fn calc_relay_loss(requested: i32, loss_pct: i32, loss_enabled: bool) -> (i32, i32) {
+    if requested <= 0i32 { return (0i32, 0i32) }
+    if !loss_enabled || loss_pct <= 0i32 { return (requested, 0i32) }
+    let pct: i64 = clamp_i32(loss_pct, 0i32, 99i32).to_i64()
+    let req: i64 = requested.to_i64()
+    let deduct: i64 = (req * pct) / 100i64
+    if deduct >= req || deduct <= 0i64 {
+        return (requested, 0i32)
+    }
+    ((req - deduct).to_i32(), deduct.to_i32())
+}
+
+/// Queues a transient 3D laser beam (bounded at `MAX_ACTIVE_BEAMS`).
+pub fn push_beam(mut beams: Vec<ActiveBeam>, dim: i32, start: [f64; 3], end: [f64; 3], color_rgb: u32, ttl: i32, width: f32) {
+    if beams.len() >= MAX_ACTIVE_BEAMS {
+        beams[0u64] = ActiveBeam { dim, start, end, color_rgb, ttl, max_ttl: ttl, width }
+        return
+    }
+    beams.push(ActiveBeam { dim, start, end, color_rgb, ttl, max_ttl: ttl, width })
+}
+
+/// Queues a transient 3D flying item along an item laser relay link.
+pub fn push_flying_item(mut flying: Vec<FlyingItem>, dim: i32, start: [f64; 3], end: [f64; 3], item_hash: u64, meta_id: u32) {
+    if item_hash == 0u64 { return }
+    if flying.len() >= MAX_FLYING_ITEMS {
+        flying[0u64] = FlyingItem { dim, start, end, item_hash, meta_id, age: 0i32, max_age: 12i32 }
+        return
+    }
+    flying.push(FlyingItem { dim, start, end, item_hash, meta_id, age: 0i32, max_age: 12i32 })
+}
+
+/// Returns `true` when `slot` of machine `kind` allows inserting `item_hash` (for automation or player).
+@budget(max_heap_allocs: 0)
+pub fn machine_can_insert_slot(kind: u8, slot: u64, item_hash: u64, automation: bool) -> bool {
+    if item_hash == 0u64 { return false }
+    let sp: MachineSpec = machine_spec(kind)
+    if slot >= sp.slots.to_u64() { return false }
+    if kind == MK_CRUSHER { return slot == 0u64 }
+    if kind == MK_CRUSHER_DOUBLE { return slot == 0u64 || slot == 3u64 }
+    if kind == MK_POWERED_FURNACE { return slot == 0u64 || slot == 2u64 }
+    if kind == MK_ENERGIZER || kind == MK_ENERVATOR {
+        return slot == 0u64 && energy_spec_for_item(item_hash).cap > 0i32
+    }
+    if kind == MK_BATTERY_BOX {
+        return slot == 0u64 && energy_spec_for_item(item_hash).is_battery
+    }
+    if kind == MK_RECONSTRUCTOR {
+        return slot == 0u64 && is_lens_item(item_hash)
+    }
+    if kind == MK_XP_SOLIDIFIER {
+        return slot == 1u64 && item_hash == aa_hash("solidified_experience")
+    }
+    if kind == MK_COFFEE_MACHINE {
+        if slot == 2u64 { return false }
+        if slot == 0u64 { return item_hash == aa_hash("coffee_beans") }
+        if slot == 1u64 { return item_hash == aa_hash("empty_cup") }
+        return slot >= 3u64 && slot < 11u64
+    }
+    if kind == MK_FARMER {
+        return slot < 6u64
+    }
+    if kind == MK_COAL_GENERATOR {
+        return slot == 0u64 && known_fuel_burn_ticks(item_hash) > 0i32
+    }
+    if kind == MK_CANOLA_PRESS {
+        return slot == 0u64 && item_hash == aa_hash("canola")
+    }
+    if kind == MK_RANGED_COLLECTOR || kind == MK_BREAKER || kind == MK_LONG_RANGE_BREAKER || kind == MK_PHANTOM_BREAKER || kind == MK_VERTICAL_DIGGER {
+        return !automation
+    }
+    if laser_type_for_kind(kind) != LASER_NONE {
+        return !automation && slot == 0u64 && (item_hash == aa_hash("laser_upgrade_range") || item_hash == aa_hash("laser_upgrade_invisibility"))
+    }
+    true
+}
+
+/// Returns `true` when `slot` of machine `kind` allows extracting (for automation or player).
+@budget(max_heap_allocs: 0)
+pub fn machine_can_extract_slot(kind: u8, slot: u64, cur: AaStack, automation: bool) -> bool {
+    let sp: MachineSpec = machine_spec(kind)
+    if slot >= sp.slots.to_u64() { return false }
+    if !automation { return true }
+    if kind == MK_CRUSHER { return slot == 1u64 || slot == 2u64 }
+    if kind == MK_CRUSHER_DOUBLE { return slot == 1u64 || slot == 2u64 || slot == 4u64 || slot == 5u64 }
+    if kind == MK_POWERED_FURNACE { return slot == 1u64 || slot == 3u64 }
+    if kind == MK_ENERGIZER || kind == MK_ENERVATOR { return slot == 1u64 }
+    if kind == MK_XP_SOLIDIFIER { return slot == 0u64 }
+    if kind == MK_COFFEE_MACHINE { return slot == 2u64 }
+    if kind == MK_FARMER { return slot >= 6u64 }
+    if kind == MK_COAL_GENERATOR { return known_fuel_burn_ticks(cur.item_hash) <= 0i32 }
+    if kind == MK_FEEDER || kind == MK_CANOLA_PRESS || kind == MK_BIO_REACTOR { return false }
+    if kind == MK_PLACER || kind == MK_PHANTOM_PLACER || kind == MK_DROPPER { return false }
+    if laser_type_for_kind(kind) != LASER_NONE { return false }
+    true
+}
+
+/// Returns the per-slot max stack size cap for machine `kind` (e.g. 1 for Display Stand/Empowerer/Reconstructor/Battery Box).
+@budget(max_heap_allocs: 0)
+pub fn machine_slot_cap(kind: u8, _slot: u64, item_max: i32) -> i32 {
+    let m: i32 = clamp_i32(item_max, 1i32, 99i32)
+    if kind == MK_EMPOWERER || kind == MK_DISPLAY_STAND || kind == MK_RECONSTRUCTOR || kind == MK_BATTERY_BOX {
+        return 1i32
+    }
+    if laser_type_for_kind(kind) != LASER_NONE { return 1i32 }
+    m
+}
+
+/// Inserts up to `st.count` of `st` into `slots[0..n]` respecting `can_insert` and `max_stack`.
+/// Returns accepted count (strictly `0..=st.count`).
+@budget(max_heap_allocs: 0)
+pub fn insert_into_slots(mut slots: [AaStack], n: u64, st: AaStack, max_stack: i32, simulate: bool) -> i32 {
+    if stack_is_empty(st) || max_stack <= 0i32 { return 0i32 }
+    let lim: u64 = if n < slots.len() { n } else { slots.len() }
+    let rem: i32 = st.count
+    // Pass 1: merge with matching stacks.
+    let i: u64 = 0u64
+    while i < lim && rem > 0i32 {
+        let cur: AaStack = slots[i]
+        if stack_same(cur, st) && cur.count < max_stack {
+            let space: i32 = max_stack - cur.count
+            let mv: i32 = if rem < space { rem } else { space }
+            if !simulate { slots[i] = stack_new(cur.item_hash, cur.count + mv, cur.meta_id) }
+            rem -= mv
+        }
+        i += 1u64
+    }
+    // Pass 2: empty slots.
+    let j: u64 = 0u64
+    while j < lim && rem > 0i32 {
+        if stack_is_empty(slots[j]) {
+            let mv: i32 = if rem < max_stack { rem } else { max_stack }
+            if !simulate { slots[j] = stack_new(st.item_hash, mv, st.meta_id) }
+            rem -= mv
+        }
+        j += 1u64
+    }
+    st.count - rem
+}
+
+/// Pure, strictly conserving single-slot click transition (LMB=0, RMB=1).
+/// Returns `(new_slot, new_carried, changed)`. Guarantees `slot + carried` is conserved per `(item_hash, meta_id)`.
+@budget(max_heap_allocs: 0)
+pub fn apply_slot_click_pure(
+    slot: AaStack,
+    carried: AaStack,
+    button: u8,
+    allow_insert: bool,
+    allow_extract: bool,
+    slot_max: i32,
+) -> (AaStack, AaStack, bool) {
+    let cap: i32 = clamp_i32(slot_max, 1i32, 99i32)
+    let s_empty: bool = stack_is_empty(slot)
+    let c_empty: bool = stack_is_empty(carried)
+    if s_empty && c_empty { return (stack_empty(), stack_empty(), false) }
+    if button == 0u8 {
+        // Left click
+        if c_empty {
+            if !allow_extract { return (slot, carried, false) }
+            return (stack_empty(), slot, true)
+        }
+        if s_empty {
+            if !allow_insert { return (slot, carried, false) }
+            let mv: i32 = if carried.count < cap { carried.count } else { cap }
+            return (
+                stack_new(carried.item_hash, mv, carried.meta_id),
+                stack_new(carried.item_hash, carried.count - mv, carried.meta_id),
+                true,
+            )
+        }
+        if stack_same(slot, carried) {
+            if allow_insert && slot.count < cap {
+                let space: i32 = cap - slot.count
+                let mv: i32 = if carried.count < space { carried.count } else { space }
+                return (
+                    stack_new(slot.item_hash, slot.count + mv, slot.meta_id),
+                    stack_new(carried.item_hash, carried.count - mv, carried.meta_id),
+                    true,
+                )
+            }
+            // Output-only slot: allow picking up matching items onto cursor if room (up to cap).
+            if !allow_insert && allow_extract && carried.count + slot.count <= cap {
+                return (stack_empty(), stack_new(carried.item_hash, carried.count + slot.count, carried.meta_id), true)
+            }
+            return (slot, carried, false)
+        }
+        // Swap only if both insert and extract are allowed and carried fits in slot cap.
+        if allow_insert && allow_extract && carried.count <= cap {
+            return (carried, slot, true)
+        }
+        return (slot, carried, false)
+    }
+    if button == 1u8 {
+        // Right click
+        if c_empty {
+            if !allow_extract { return (slot, carried, false) }
+            let take: i32 = (slot.count + 1i32) / 2i32
+            return (
+                stack_new(slot.item_hash, slot.count - take, slot.meta_id),
+                stack_new(slot.item_hash, take, slot.meta_id),
+                true,
+            )
+        }
+        if s_empty {
+            if !allow_insert { return (slot, carried, false) }
+            return (
+                stack_new(carried.item_hash, 1i32, carried.meta_id),
+                stack_new(carried.item_hash, carried.count - 1i32, carried.meta_id),
+                true,
+            )
+        }
+        if stack_same(slot, carried) {
+            if allow_insert && slot.count < cap {
+                return (
+                    stack_new(slot.item_hash, slot.count + 1i32, slot.meta_id),
+                    stack_new(carried.item_hash, carried.count - 1i32, carried.meta_id),
+                    true,
+                )
+            }
+            return (slot, carried, false)
+        }
+        if allow_insert && allow_extract && carried.count <= cap {
+            return (carried, slot, true)
+        }
+        return (slot, carried, false)
+    }
+    (slot, carried, false)
+}
+
+/// Computes the `0..=15` redstone comparator strength for `m`.
+@budget(max_heap_allocs: 0)
+pub fn machine_comparator(m: MachineNode) -> u8 {
+    if m.kind == MK_FEEDER {
+        let v: i32 = (clamp_i32(m.aux1, 0i32, 30i32) * 15i32) / 30i32
+        return v.to_u8()
+    }
+    if m.energy_cap > 0i32 && (m.kind == MK_RECONSTRUCTOR || m.kind == MK_OIL_GENERATOR || m.kind == MK_COAL_GENERATOR || m.kind == MK_LEAF_GENERATOR || m.kind == MK_HEAT_COLLECTOR || m.kind == MK_SHOCK_SUPPRESSOR || m.kind == MK_LAVA_FACTORY || m.kind == MK_BIO_REACTOR) {
+        if m.energy <= 0i32 { return 0u8 }
+        let v: i64 = (m.energy.to_i64() * 14i64) / m.energy_cap.to_i64() + 1i64
+        return (if v > 15i64 { 15i64 } else { v }).to_u8()
+    }
+    let sp: MachineSpec = machine_spec(m.kind)
+    if sp.slots > 0u8 {
+        let n: u64 = sp.slots.to_u64()
+        let sum: i64 = 0i64
+        let any: bool = false
+        let i: u64 = 0u64
+        while i < n {
+            if !stack_is_empty(m.slots[i]) {
+                any = true
+                let cap: i64 = machine_slot_cap(m.kind, i, 64i32).to_i64()
+                sum += (m.slots[i].count.to_i64() * 100i64) / cap
+            }
+            i += 1u64
+        }
+        if !any { return 0u8 }
+        let lvl: i64 = 1i64 + (sum * 14i64) / (n.to_i64() * 100i64)
+        return (if lvl > 15i64 { 15i64 } else { lvl }).to_u8()
+    }
+    if m.tank_a.cap > 0i32 && m.tank_a.amount > 0i32 {
+        let v: i64 = 1i64 + (m.tank_a.amount.to_i64() * 14i64) / m.tank_a.cap.to_i64()
+        return (if v > 15i64 { 15i64 } else { v }).to_u8()
+    }
+    0u8
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "actuallyadditions:iron_casing",
+    "I": "actuallyadditions:enori_crystal_block",
+    "S": "#c:seeds"
+  },
+  "pattern": [
+    "ISI",
+    "SCS",
+    "ISI"
+  ],
+  "result": {
+    "id": "actuallyadditions:farmer"
+  }
+}

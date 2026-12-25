@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "C": "actuallyadditions:basic_coil",
+    "D": "actuallyadditions:diamatine_crystal",
+    "I": "actuallyadditions:enori_crystal"
+  },
+  "pattern": [
+    "DID",
+    "ICI",
+    "DID"
+  ],
+  "result": {
+    "id": "actuallyadditions:drill_upgrade_three_by_three"
+  }
+}

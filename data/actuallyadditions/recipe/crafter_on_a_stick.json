@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:crafting_table",
+    "#minecraft:signs"
+  ],
+  "result": {
+    "id": "actuallyadditions:crafter_on_a_stick"
+  }
+}

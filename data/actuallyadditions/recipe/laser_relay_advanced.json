@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "actuallyadditions:enori_crystal",
+    "R": "actuallyadditions:laser_relay",
+    "X": "actuallyadditions:restonia_crystal"
+  },
+  "pattern": [
+    " I ",
+    "XRX",
+    " I "
+  ],
+  "result": {
+    "id": "actuallyadditions:laser_relay_advanced"
+  }
+}

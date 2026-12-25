@@ -1,0 +1,12 @@
+{
+  "type": "actuallyadditions:mining_lens",
+  "ingredient": {
+    "tag": "actuallyadditions:stone_ore_replaceables"
+  },
+  "result": {
+    "count": 1,
+    "id": "xycraft_world:xychorium_ore_stone_red"
+  },
+  "weight": 300,
+  "optional_mod": "xycraft_world"
+}

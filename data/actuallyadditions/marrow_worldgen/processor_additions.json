@@ -1,0 +1,274 @@
+{
+  "entries": [
+    {
+      "target": "minecraft:farm_plains",
+      "processors": [
+        {
+          "processor_type": "minecraft:rule",
+          "rules": [
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.3
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:rice"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.25
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:coffee"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.1
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:canola"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.05
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:flax"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "minecraft:farm_savanna",
+      "processors": [
+        {
+          "processor_type": "minecraft:rule",
+          "rules": [
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.3
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:rice"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.25
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:coffee"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.1
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:canola"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.05
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:flax"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "minecraft:farm_snowy",
+      "processors": [
+        {
+          "processor_type": "minecraft:rule",
+          "rules": [
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.3
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:rice"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.25
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:coffee"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.1
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:canola"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.05
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:flax"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "minecraft:farm_taiga",
+      "processors": [
+        {
+          "processor_type": "minecraft:rule",
+          "rules": [
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.3
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:rice"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.25
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:coffee"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.1
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:canola"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.05
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:flax"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "minecraft:farm_desert",
+      "processors": [
+        {
+          "processor_type": "minecraft:rule",
+          "rules": [
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.3
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:rice"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.25
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:coffee"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.1
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:canola"
+            },
+            {
+              "input_predicate": {
+                "predicate_type": "minecraft:random_block_match",
+                "block": "minecraft:wheat",
+                "probability": 0.05
+              },
+              "location_predicate": {
+                "predicate_type": "minecraft:always_true"
+              },
+              "output_state": "actuallyadditions:flax"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

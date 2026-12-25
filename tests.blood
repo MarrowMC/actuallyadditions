@@ -1,0 +1,603 @@
+namespace actuallyadditions
+
+// Comprehensive unit, `marrow.SimHost`, anti-exploit, corrupt-blob, and
+// randomized conservation tests for Actually Additions.
+
+priv fn setup_sim_player(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, pid: u32, mode: u8, x: f64, y: f64, z: f64) {
+    let _ = marrow.sim_add_player(sim, pid, 0i32, marrow.Vec3d { x, y, z })
+    marrow.sim_set_player_name(sim, pid, "Alex")
+    let vit: marrow.PlayerVitals = marrow.player_vitals_empty()
+    vit.health = 20.0f32
+    vit.max_health = 20.0f32
+    vit.game_mode = mode
+    marrow.sim_set_player_vitals(sim, pid, .Some(vit))
+}
+
+test "mcnt_exact_counts_and_valid_pack" {
+    let b: content.ContentPackBuilder = content.ContentPackBuilder.new()
+    register_content(mut b)
+    let res = b.finish_checked()
+    assert res is .Ok { .. }
+    let .Ok { value: raw } = res else { return }
+    let vr = content.ContentPackView.open(raw.view_of())
+    assert vr is .Ok { .. }
+    let .Ok { value: v } = vr else { return }
+    assert v.count(content.TBL_BLOCK) == AA_BLOCK_DEF_COUNT
+    assert v.count(content.TBL_ITEM) == AA_ITEM_COUNT
+    assert v.count(content.TBL_FLUID) == AA_FLUID_COUNT
+    assert v.count(content.TBL_ENTITY) == AA_ENTITY_COUNT
+    assert v.count(content.TBL_SOUND) == AA_SOUND_COUNT
+    assert v.count(content.TBL_CREATIVE_TAB) == 1u32
+    assert v.count(content.TBL_KEYBIND) == 1u32
+    // 7 walls + 7 slabs + 7 stairs = 21 block bases
+    assert v.block_base_count() == 21u32
+    // 4 crops linked to `age` 0..7
+    assert v.state_prop_link_count() == 4u32
+}
+
+test "recipe_book_exact_counts_and_matching" {
+    let rb: RecipeBook = build_recipe_book()
+    assert rb.laser.len() == 26u64
+    assert rb.empower.len() == 13u64
+    assert rb.crushing.len() == 49u64
+    assert rb.color_change.len() == 128u64
+    assert rb.mining_lens.len() == 45u64
+    assert rb.coffee.len() == 9u64
+    assert rb.liquid_fuel.len() == 4u64
+    assert rb.fermenting.len() == 1u64
+    assert rb.pressing.len() == 1u64
+    assert rb.aa_smelt.len() == 3u64
+
+    // Pure fluid recipe checks.
+    let .Some(lf_c) = match_liquid_fuel(rb, aa_hash("canola_oil")) else { assert false; return }
+    assert lf_c.amount_mb == 50i32 && lf_c.burn_time == 100i32 && lf_c.total_energy == 4000i32
+    let .Some(lf_e) = match_liquid_fuel(rb, aa_hash("empowered_oil")) else { assert false; return }
+    assert lf_e.total_energy == 48000i32 && lf_e.burn_time == 400i32
+    let .Some(fr) = match_fermenting(rb, aa_hash("canola_oil")) else { assert false; return }
+    assert fr.out_fluid == aa_hash("refined_canola_oil") && fr.in_mb == 80i32 && fr.out_mb == 80i32
+
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    marrow.sim_add_tag(sim, id_h("c:gems/diamond"), resource.key_from_bits(id_h("minecraft:diamond")))
+    marrow.sim_add_tag(sim, id_h("c:dyes/light_blue"), resource.key_from_bits(id_h("minecraft:light_blue_dye")))
+    provide { marrow.SimHost(sim) } {
+        let .Some(lr) = match_laser(rb, id_h("minecraft:diamond")) else { assert false; return }
+        assert lr.out_item == aa_hash("diamatine_crystal") && lr.energy == 60i32
+
+        let .Some(cr) = match_crushing(rb, id_h("minecraft:allium")) else { assert false; return }
+        assert cr.out1 == id_h("minecraft:magenta_dye") && cr.count1 == 3u32
+
+        let .Some(pr) = match_pressing(rb, aa_hash("canola")) else { assert false; return }
+        assert pr.out_fluid == aa_hash("canola_oil") && pr.out_mb == 80i32
+
+        // Empowerer unordered 4-stand matching (two different permutations + 1 invalid).
+        let clay_b: u64 = id_h("minecraft:clay_ball")
+        let clay: u64 = id_h("minecraft:clay")
+        let dye: u64 = id_h("minecraft:light_blue_dye")
+        let m1 = match_empower(rb, aa_hash("diamatine_crystal"), [clay, clay_b, dye, clay_b])
+        assert m1 is .Some(_)
+        let m2 = match_empower(rb, aa_hash("diamatine_crystal"), [dye, clay, clay_b, clay_b])
+        assert m2 is .Some(_)
+        let m_bad = match_empower(rb, aa_hash("diamatine_crystal"), [dye, clay, clay, clay_b])
+        assert m_bad is .None
+    }
+}
+
+test "item_data_mcp1_roundtrip_and_corrupt_rejection" {
+    let d: AaItemData = item_data_default()
+    d.energy = 123456i32
+    d.flags = IDF_ENABLED | IDF_HAS_POS | IDF_HAS_UUID | IDF_PULSE_MODE
+    d.slot = 4i32
+    d.pos = BlockCoord { dim: -1i32, x: -42i32, y: 70i32, z: 999i32 }
+    d.uuid_hi = 0x1122_3344_5566_7788u64
+    d.uuid_lo = 0x99AA_BBCC_DDEE_FF00u64
+    d.text = "c:ingots/iron"
+    d.fluid_a_hash = aa_hash("canola_oil")
+    d.fluid_a_mb = 1200i32
+    d.filter = filter_new(4u8, true)
+    d.filter.items[0u64] = id_h("minecraft:diamond")
+    d.coffee_count = 2u8
+    d.coffee[0u64] = CoffeeEffect { effect_hash: id_h("minecraft:speed"), duration_sec: 30i32, amplifier: 1u8 }
+    d.coffee[1u64] = CoffeeEffect { effect_hash: id_h("minecraft:strength"), duration_sec: 15i32, amplifier: 0u8 }
+
+    let enc: Vec<u8> = encode_item_data(d)
+    let .Some(dec) = decode_item_data(enc.view_of()) else { assert false; return }
+    assert dec.slot == 4i32
+    assert dec.pos == d.pos
+    assert dec.uuid_hi == d.uuid_hi && dec.uuid_lo == d.uuid_lo
+    assert dec.text == "c:ingots/iron"
+    assert dec.fluid_a_mb == 1200i32
+    assert dec.filter.size == 4u8 && dec.filter.items[0u64] == id_h("minecraft:diamond")
+    assert dec.coffee_count == 2u8 && dec.coffee[0u64].amplifier == 1u8
+
+    // Every strict prefix must fail closed.
+    let k: u64 = 0u64
+    while k < enc.len() {
+        assert decode_item_data(enc.view_of()[0u64..k]) is .None
+        k += 1u64
+    }
+    // Trailing byte must fail closed.
+    let extra: Vec<u8> = enc.clone()
+    extra.push(0u8)
+    assert decode_item_data(extra.view_of()) is .None
+
+    // Unwrapped canonical MCP1 round-trip with energy + bar.
+    let .Some(mcp) = write_item_data_to_mcp1([], d, 250000i32, true) else { assert false; return }
+    let d2: AaItemData = read_item_data_from_mcp1(mcp.view_of())
+    assert d2.energy == 123456i32
+    assert d2.pos == d.pos
+    assert d2.text == "c:ingots/iron"
+}
+
+test "world_save_roundtrip_and_corrupt_fail_closed" {
+    let st: LiveState = live_state_new()
+    let p1: BlockCoord = BlockCoord { dim: 0i32, x: 10i32, y: 64i32, z: -5i32 }
+    let p2: BlockCoord = BlockCoord { dim: 0i32, x: 14i32, y: 64i32, z: -5i32 }
+    let p3: BlockCoord = BlockCoord { dim: 0i32, x: 10i32, y: 65i32, z: -5i32 }
+    let m1: MachineNode = machine_node_new(p1, MK_RELAY_ENERGY, DIR_UP, st.cfg)
+    let m2: MachineNode = machine_node_new(p2, MK_RELAY_ENERGY_ADV, DIR_UP, st.cfg)
+    let m3: MachineNode = machine_node_new(p3, MK_FIREWORK_BOX, DIR_NORTH, st.cfg)
+    m3.energy = 12345i32
+    m3.pulse_mode = true
+    m3.fw.flight_time = 4i32
+    m3.fw.area = 5i32
+    st.machines.push(move m1)
+    st.machines.push(move m2)
+    st.machines.push(move m3)
+    assert toggle_laser_link(mut st, p1, p2) == 1u8
+    st.worms.push(WormNode { pos: p1, entity_bits: 77u64, timer: 42i32, is_snail: true })
+    st.players.push(PlayerSave { uuid_hi: 1u64, uuid_lo: 2u64, book_gotten: true, has_bat_wings: true, bat_wings_fly_time: 120i32 })
+    // Set transient screen state; must NOT persist!
+    st.ui.screen_id = SCR_MACHINE
+    st.ui.config_open = true
+
+    let blob: Vec<u8> = encode_world_save(st)
+    let st2: LiveState = live_state_new()
+    assert decode_world_save(blob.view_of(), mut st2)
+    assert st2.machines.len() == 3u64
+    assert st2.links.len() == 1u64
+    assert st2.worms.len() == 1u64 && st2.worms[0u64].is_snail && st2.worms[0u64].timer == 42i32
+    assert st2.players.len() == 1u64 && st2.players[0u64].book_gotten && st2.players[0u64].bat_wings_fly_time == 120i32
+    assert st2.machines[2u64].energy == 12345i32 && st2.machines[2u64].pulse_mode && st2.machines[2u64].fw.flight_time == 4i32
+    assert st2.ui.screen_id == SCR_NONE && !st2.ui.config_open
+
+    // Truncated blobs fail closed and leave st2 intact!
+    assert !decode_world_save(blob.view_of()[0u64..10u64], mut st2)
+    assert !decode_world_save(blob.view_of()[0u64..(blob.len() - 1u64)], mut st2)
+    let bad: Vec<u8> = blob.clone()
+    bad[0u64] = 0xFFu8
+    assert !decode_world_save(bad.view_of(), mut st2)
+    assert st2.machines.len() == 3u64
+}
+
+test "phantomface_cycle_self_range_and_dim_guards" {
+    let st: LiveState = live_state_new()
+    let pa: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }
+    let pb: BlockCoord = BlockCoord { dim: 0i32, x: 2i32, y: 64i32, z: 0i32 }
+    let pc: BlockCoord = BlockCoord { dim: 0i32, x: 10i32, y: 64i32, z: 0i32 }
+    let far: BlockCoord = BlockCoord { dim: 0i32, x: 25i32, y: 64i32, z: 0i32 }
+    let other_dim: BlockCoord = BlockCoord { dim: -1i32, x: 1i32, y: 64i32, z: 0i32 }
+    let ma: MachineNode = machine_node_new(pa, MK_PHANTOM_ITEMFACE, DIR_NORTH, st.cfg)
+    let mb: MachineNode = machine_node_new(pb, MK_PHANTOM_ITEMFACE, DIR_NORTH, st.cfg)
+    let mc: MachineNode = machine_node_new(pc, MK_CRUSHER, DIR_NORTH, st.cfg)
+    st.machines.push(move ma)
+    st.machines.push(move mb)
+    st.machines.push(move mc)
+
+    // Unbound -> None
+    assert resolve_phantom_target(st.machines.view_of(), 0u64) is .None
+    // Self -> None
+    st.machines[0u64].has_bound = true
+    st.machines[0u64].bound_pos = pa
+    assert resolve_phantom_target(st.machines.view_of(), 0u64) is .None
+    // Phantom -> Phantom cycle -> None
+    st.machines[0u64].bound_pos = pb
+    st.machines[1u64].has_bound = true
+    st.machines[1u64].bound_pos = pa
+    assert resolve_phantom_target(st.machines.view_of(), 0u64) is .None
+    // Cross-dim -> None
+    st.machines[0u64].bound_pos = other_dim
+    assert resolve_phantom_target(st.machines.view_of(), 0u64) is .None
+    // Out of default range 16 -> None, boosted range 32 -> Some
+    st.machines[0u64].bound_pos = far
+    assert resolve_phantom_target(st.machines.view_of(), 0u64) is .None
+    st.machines[0u64].range = 32i32
+    assert resolve_phantom_target(st.machines.view_of(), 0u64) is .Some(_)
+    // Valid machine target -> Some(pc)
+    st.machines[0u64].range = 16i32
+    st.machines[0u64].bound_pos = pc
+    let .Some(got) = resolve_phantom_target(st.machines.view_of(), 0u64) else { assert false; return }
+    assert got == pc
+}
+
+test "laser_relay_network_cycle_range_and_energy_conservation" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        let st: LiveState = live_state_new()
+        let r1: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }
+        let r2: BlockCoord = BlockCoord { dim: 0i32, x: 10i32, y: 64i32, z: 0i32 }
+        let r3: BlockCoord = BlockCoord { dim: 0i32, x: 5i32, y: 64i32, z: 8i32 }
+        let rfar: BlockCoord = BlockCoord { dim: 0i32, x: 30i32, y: 64i32, z: 0i32 }
+        let rf: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 66i32, z: 0i32 }
+        let sink: BlockCoord = BlockCoord { dim: 0i32, x: 11i32, y: 64i32, z: 0i32 }
+        let src: BlockCoord = BlockCoord { dim: 0i32, x: -1i32, y: 64i32, z: 0i32 }
+        st.machines.push(machine_node_new(r1, MK_RELAY_ENERGY, DIR_UP, st.cfg))
+        st.machines.push(machine_node_new(r2, MK_RELAY_ENERGY, DIR_UP, st.cfg))
+        st.machines.push(machine_node_new(r3, MK_RELAY_ENERGY, DIR_UP, st.cfg))
+        st.machines.push(machine_node_new(rfar, MK_RELAY_ENERGY, DIR_UP, st.cfg))
+        st.machines.push(machine_node_new(rf, MK_RELAY_FLUID, DIR_UP, st.cfg))
+        st.machines.push(machine_node_new(sink, MK_RECONSTRUCTOR, DIR_NORTH, st.cfg))
+
+        // Self & type mismatch rejected; 30-block link rejected until both have range upgrade.
+        assert toggle_laser_link(mut st, r1, r1) == 0u8
+        assert toggle_laser_link(mut st, r1, rf) == 0u8
+        assert toggle_laser_link(mut st, r1, rfar) == 0u8
+        st.machines[0u64].slots[0u64] = stack_new(aa_hash("laser_upgrade_range"), 1i32, 0u32)
+        st.machines[3u64].slots[0u64] = stack_new(aa_hash("laser_upgrade_range"), 1i32, 0u32)
+        assert toggle_laser_link(mut st, r1, rfar) == 1u8
+        assert toggle_laser_link(mut st, r1, rfar) == 2u8
+
+        // Triangle cycle r1-r2-r3-r1 terminates with exactly 3 nodes.
+        assert toggle_laser_link(mut st, r1, r2) == 1u8
+        assert toggle_laser_link(mut st, r2, r3) == 1u8
+        assert toggle_laser_link(mut st, r3, r1) == 1u8
+        let net: [u64; 128] = [0u64; 128]
+        assert collect_relay_network(st.machines.view_of(), st.links.view_of(), 0u64, mut net) == 3u64
+
+        // Transmit 1000 CF with 5% loss: sink receives <= 950, spent <= 1000, sink <= spent (never creates energy!).
+        let spent: i32 = aa_energy_insert(mut st, 0u64, 1000i32, false, src)
+        let got: i32 = st.machines[5u64].energy
+        assert got == 950i32
+        assert spent >= got && spent <= 1000i32
+
+        // Loss disabled -> exact 1:1 conservation.
+        st.cfg.laser_relay_loss = false
+        st.machines[5u64].energy = 0i32
+        let spent2: i32 = aa_energy_insert(mut st, 0u64, 1000i32, false, src)
+        assert spent2 == 1000i32 && st.machines[5u64].energy == 1000i32
+    }
+}
+
+test "empowerer_atomic_consume_and_oil_chain_simhost" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    marrow.sim_add_tag(sim, id_h("c:dyes/light_blue"), resource.key_from_bits(id_h("minecraft:light_blue_dye")))
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
+        let _ = marrow.WorldWrite.chunk_force(0i32, 1i32, 0i32, true)
+        let _ = marrow.WorldWrite.chunk_force(0i32, -1i32, 0i32, true)
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, -1i32, true)
+        let st: LiveState = live_state_new()
+        let c: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }
+        let emp: MachineNode = machine_node_new(c, MK_EMPOWERER, DIR_NORTH, st.cfg)
+        emp.slots[0u64] = stack_new(aa_hash("diamatine_crystal"), 1i32, 0u32)
+        st.machines.push(move emp)
+        let dirs: [u8; 4] = [DIR_NORTH, DIR_SOUTH, DIR_WEST, DIR_EAST]
+        let mods: [u64; 4] = [id_h("minecraft:light_blue_dye"), id_h("minecraft:clay_ball"), id_h("minecraft:clay_ball"), id_h("minecraft:clay")]
+        let k: u64 = 0u64
+        while k < 4u64 {
+            let ds: MachineNode = machine_node_new(coord_step(c, dirs[k], 3i32), MK_DISPLAY_STAND, DIR_NORTH, st.cfg)
+            ds.slots[0u64] = stack_new(mods[k], 1i32, 0u32)
+            ds.energy = if k == 3u64 { 0i32 } else { 10000i32 }
+            st.machines.push(move ds)
+            k += 1u64
+        }
+        // With stand 3 empty of energy, nothing progresses or consumes!
+        tick_all_machines(mut st)
+        assert st.machines[0u64].prog1 == 0i32
+        assert st.machines[1u64].energy == 10000i32
+        // Power stand 3 and tick 50 times -> atomic completion!
+        st.machines[4u64].energy = 10000i32
+        let t: u32 = 0u32
+        while t < 50u32 {
+            tick_all_machines(mut st)
+            t += 1u32
+        }
+        assert st.machines[0u64].slots[0u64].item_hash == aa_hash("empowered_diamatine_crystal")
+        assert st.machines[0u64].slots[0u64].count == 1i32
+        let j: u64 = 1u64
+        while j <= 4u64 {
+            assert stack_is_empty(st.machines[j].slots[0u64])
+            assert st.machines[j].energy == 5000i32
+            j += 1u64
+        }
+
+        // Canola Press -> Fermenting Barrel -> Oil Generator chain.
+        let cp: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 20i32, y: 64i32, z: 0i32 }, MK_CANOLA_PRESS, DIR_NORTH, st.cfg)
+        cp.energy = 10000i32
+        cp.slots[0u64] = stack_new(aa_hash("canola"), 1i32, 0u32)
+        let fb: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 21i32, y: 64i32, z: 0i32 }, MK_FERMENTING_BARREL, DIR_NORTH, st.cfg)
+        let og: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 22i32, y: 64i32, z: 0i32 }, MK_OIL_GENERATOR, DIR_NORTH, st.cfg)
+        st.machines.push(move cp)
+        st.machines.push(move fb)
+        st.machines.push(move og)
+        let t2: u32 = 0u32
+        while t2 < 260u32 {
+            tick_all_machines(mut st)
+            t2 += 1u32
+        }
+        // 1 canola -> 80 mB canola_oil -> 80 mB refined_canola_oil -> burns 50 mB for 9600 CF (30 mB left)!
+        assert stack_is_empty(st.machines[5u64].slots[0u64])
+        assert st.machines[7u64].energy == 9600i32
+        assert st.machines[7u64].tank_a.amount == 30i32
+    }
+}
+
+test "slot_click_randomized_conservation_fuzz" {
+    let rng: u64 = 0xCAFE_BABE_1234_5678u64
+    let items: [u64; 3] = [id_h("minecraft:diamond"), id_h("minecraft:iron_ingot"), aa_hash("restonia_crystal")]
+    let metas: [u32; 2] = [0u32, 7u32]
+    let caps: [i32; 3] = [1i32, 16i32, 64i32]
+    let step: u32 = 0u32
+    while step < 1000u32 {
+        let s_empty: bool = rng_bound(mut rng, 4u32) == 0u32
+        let c_empty: bool = rng_bound(mut rng, 4u32) == 0u32
+        let cap: i32 = caps[rng_bound(mut rng, 3u32).to_u64()]
+        let s: AaStack = if s_empty { stack_empty() } else {
+            stack_new(items[rng_bound(mut rng, 3u32).to_u64()], 1i32 + rng_bound(mut rng, cap.to_u32()).to_i32(), metas[rng_bound(mut rng, 2u32).to_u64()])
+        }
+        let c: AaStack = if c_empty { stack_empty() } else {
+            stack_new(items[rng_bound(mut rng, 3u32).to_u64()], 1i32 + rng_bound(mut rng, 64u32).to_i32(), metas[rng_bound(mut rng, 2u32).to_u64()])
+        }
+        let btn: u8 = rng_bound(mut rng, 2u32).to_u8()
+        let ai: bool = rng_bound(mut rng, 2u32) == 0u32
+        let ae: bool = rng_bound(mut rng, 2u32) == 0u32
+        let (ns, nc, _) = apply_slot_click_pure(s, c, btn, ai, ae, cap)
+        // Check exact count conservation for every (item, meta) pair!
+        let ii: u64 = 0u64
+        while ii < 3u64 {
+            let mi: u64 = 0u64
+            while mi < 2u64 {
+                let ih: u64 = items[ii]
+                let md: u32 = metas[mi]
+                let before: i32 = (if s.item_hash == ih && s.meta_id == md { s.count } else { 0i32 })
+                    + (if c.item_hash == ih && c.meta_id == md { c.count } else { 0i32 })
+                let after: i32 = (if ns.item_hash == ih && ns.meta_id == md { ns.count } else { 0i32 })
+                    + (if nc.item_hash == ih && nc.meta_id == md { nc.count } else { 0i32 })
+                assert before == after
+                mi += 1u64
+            }
+            ii += 1u64
+        }
+        assert ns.count >= 0i32 && nc.count >= 0i32
+        step += 1u32
+    }
+}
+
+test "spoofed_c2s_sack_lock_and_player_interface_owner_only" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    setup_sim_player(sim, 1u32, marrow.GAME_MODE_SURVIVAL, 0.5, 64.0, 0.5)
+    setup_sim_player(sim, 2u32, marrow.GAME_MODE_SURVIVAL, 50.0, 64.0, 50.0)
+    // SimHost assigns deterministic player UUIDs (0x4D52_5750_0000_0000 | id).
+    provide { marrow.SimHost(sim) } {
+        let st: LiveState = live_state_new()
+        let p: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }
+        let cr: MachineNode = machine_node_new(p, MK_CRUSHER, DIR_NORTH, st.cfg)
+        cr.slots[0u64] = stack_new(id_h("minecraft:allium"), 10i32, 0u32)
+        st.machines.push(move cr)
+
+        // Malformed / no-session / out-of-reach C2S packets are ignored with zero mutation.
+        handle_c2s_packet(mut st, 1u32, [])
+        handle_c2s_packet(mut st, 1u32, [1u8, 1u8])
+        handle_c2s_packet(mut st, 1u32, enc_c2s_slot_click(SCR_MACHINE, 0u8, 0u16, 0u8, 0u8))
+        st.sessions.push(OpenSession { player_id: 2u32, screen_id: SCR_MACHINE, pos: p, item_slot: 0u16, item_hash: 0u64, carried: stack_empty() })
+        handle_c2s_packet(mut st, 2u32, enc_c2s_slot_click(SCR_MACHINE, 0u8, 0u16, 0u8, 0u8))
+        assert st.machines[0u64].slots[0u64].count == 10i32
+
+        // Open sack in slot 0: cannot click/drop/hotbar-swap slot 0, cannot shift-click another sack inside!
+        let sack_h: u64 = aa_hash("travelers_sack")
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 0u16, make_stack_handle(sack_h, 1u32, 0u32))
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 1u16, make_stack_handle(sack_h, 1u32, 0u32))
+        let _: bool = marrow.WorldWrite.set_player_slot(1u32, 2u16, make_stack_handle(id_h("minecraft:diamond"), 5u32, 0u32))
+        st.sessions.push(OpenSession { player_id: 1u32, screen_id: SCR_SACK, pos: p, item_slot: 0u16, item_hash: sack_h, carried: stack_empty() })
+        handle_c2s_packet(mut st, 1u32, enc_c2s_slot_click(SCR_SACK, 1u8, 0u16, 0u8, 0u8))
+        handle_c2s_packet(mut st, 1u32, enc_c2s_slot_click(SCR_SACK, 1u8, 2u16, 3u8, 0u8))
+        handle_c2s_packet(mut st, 1u32, enc_c2s_slot_click(SCR_SACK, 1u8, 1u16, 2u8, 0u8))
+        assert stack_from_handle(marrow.WorldRead.player_slot_get(1u32, 0u16)).item_hash == sack_h
+        assert stack_from_handle(marrow.WorldRead.player_slot_get(1u32, 1u16)).item_hash == sack_h
+        assert stack_from_handle(marrow.WorldRead.player_slot_get(1u32, 2u16)).count == 5i32
+
+        // Shift-clicking diamonds INTO sack works and preserves count!
+        handle_c2s_packet(mut st, 1u32, enc_c2s_slot_click(SCR_SACK, 1u8, 2u16, 2u8, 0u8))
+        assert stack_is_empty(stack_from_handle(marrow.WorldRead.player_slot_get(1u32, 2u16)))
+        let bag_after: AaStack = stack_from_handle(marrow.WorldRead.player_slot_get(1u32, 0u16))
+        let inside: [AaStack; 28] = [stack_empty(); 28]
+        read_item_container(bag_after.meta_id, SACK_SLOT_COUNT, mut inside)
+        assert inside[0u64].item_hash == id_h("minecraft:diamond") && inside[0u64].count == 5i32
+
+        // Player Interface: strictly owner-only (requires energy, matching UUID, and in-range).
+        let pi_node: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 1i32, y: 64i32, z: 0i32 }, MK_PLAYER_INTERFACE, DIR_NORTH, st.cfg)
+        let .Some((u1h, u1l)) = marrow.WorldRead.player_uuid(1u32) else { assert false; return }
+        let .Some((u2h, u2l)) = marrow.WorldRead.player_uuid(2u32) else { assert false; return }
+        pi_node.owner_hi = u2h
+        pi_node.owner_lo = u2l
+        pi_node.energy = 1000i32
+        // Player 2 is at (50, 64, 50) -> out of 32-block range!
+        assert resolve_player_interface_owner(pi_node) is .None
+        // Unknown UUID -> None!
+        pi_node.owner_hi = 0xDEADu64
+        pi_node.owner_lo = 0xBEEFu64
+        assert resolve_player_interface_owner(pi_node) is .None
+        // Owner (player 1) in range & powered -> Some!
+        pi_node.owner_hi = u1h
+        pi_node.owner_lo = u1l
+        assert resolve_player_interface_owner(pi_node) is .Some(_)
+        pi_node.energy = 0i32
+        assert resolve_player_interface_owner(pi_node) is .None
+    }
+}
+
+test "custom_craft_eval_and_helpers" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        // Battery upgrade preserves meta_id = 42.
+        let e: marrow.StackHandle = marrow.stack_handle_empty()
+        let en: marrow.StackHandle = make_stack_handle(aa_hash("enori_crystal"), 1u32, 0u32)
+        let coil: marrow.StackHandle = make_stack_handle(aa_hash("advanced_coil"), 1u32, 0u32)
+        let bat: marrow.StackHandle = make_stack_handle(aa_hash("single_battery"), 1u32, 42u32)
+        let slots: Vec<marrow.StackHandle> = [e, bat, e, en, coil, en, en, en, en]
+        let ci: marrow.CraftInput = marrow.CraftInput { recipe_hash: aa_hash("double_battery"), width: 3u8, height: 3u8, slots }
+        let .Some(out) = eval_custom_craft(ci, true) else { assert false; return }
+        assert out.key.bits == aa_hash("double_battery") && out.aux_val == 42u64
+
+        // Drill coloring preserves meta_id = 99.
+        let ds: Vec<marrow.StackHandle> = [make_stack_handle(aa_hash("drill_light_blue"), 1u32, 99u32), make_stack_handle(id_h("minecraft:red_dye"), 1u32, 0u32)]
+        let dci: marrow.CraftInput = marrow.CraftInput { recipe_hash: id_h("actuallyadditions:drill_coloring/dye_drill_red"), width: 2u8, height: 1u8, slots: ds }
+        let .Some(dout) = eval_custom_craft(dci, true) else { assert false; return }
+        assert dout.key.bits == aa_hash("drill_red") && dout.aux_val == 99u64
+
+        // tinyCoal honors config toggle.
+        let ts: Vec<marrow.StackHandle> = [make_stack_handle(id_h("minecraft:coal"), 1u32, 0u32)]
+        let tci: marrow.CraftInput = marrow.CraftInput { recipe_hash: aa_hash("coal_to_tiny"), width: 1u8, height: 1u8, slots: ts }
+        assert eval_custom_craft(tci, false) is .None
+        let .Some(tout) = eval_custom_craft(tci, true) else { assert false; return }
+        assert tout.key.bits == aa_hash("tiny_coal") && tout.amount == 8i64
+    }
+
+    // Bio reactor, drill math, tag validation, worldgen Y bounds, zero-alloc budget.
+    let (p1, b1) = bio_reactor_stats(1i32)
+    assert p1 == 4i32 && b1 == 199i32
+    let (p8, b8) = bio_reactor_stats(8i32)
+    assert p8 == 256i32 && b8 == 90i32
+    assert drill_aoe_radius(0u16) == 0i32
+    assert drill_aoe_radius(DU_5X5) == 0i32
+    assert drill_aoe_radius(DU_3X3) == 1i32
+    assert drill_aoe_radius(DU_3X3 | DU_5X5) == 2i32
+    assert is_valid_tag_id("c:ingots/iron")
+    assert !is_valid_tag_id("BadTag")
+    assert !is_valid_tag_id("a:")
+    assert !is_valid_tag_id(":b")
+    let rng: u64 = 12345u64
+    let i: u32 = 0u32
+    while i < 200u32 {
+        let y: i32 = sample_quartz_y(mut rng)
+        assert y >= -25i32 && y <= 45i32
+        i += 1u32
+    }
+    assert hot_path_zero_alloc_probe()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn hot_path_zero_alloc_probe() -> bool {
+    let t: AaTank = tank_new(2000i32)
+    let f: i32 = tank_fill(mut t, aa_hash("canola_oil"), 80i32, false)
+    let d: i32 = tank_drain(mut t, 0u64, 50i32, false)
+    let (deliv, loss) = calc_relay_loss(1000i32, 5i32, true)
+    let mk: u8 = machine_kind_for_block(aa_hash("atomic_reconstructor"))
+    let w: u8 = energy_bar_width(125000i32, 250000i32)
+    f == 80i32 && d == 50i32 && t.amount == 30i32 && deliv == 950i32 && loss == 50i32 && mk == MK_RECONSTRUCTOR && w >= 6u8 && w <= 7u8
+}
+
+test "crusher_double_autosplit_and_coal_generator_simhost" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
+        let st: LiveState = live_state_new()
+        let cg: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }, MK_COAL_GENERATOR, DIR_NORTH, st.cfg)
+        cg.slots[0u64] = stack_new(aa_hash("tiny_coal"), 1i32, 0u32)
+        st.machines.push(move cg)
+        // 1 tiny_coal = 200 ticks * 20 CF/t = 4000 CF (no neighbors -> stays in buffer).
+        let t: u32 = 0u32
+        while t < 205u32 {
+            tick_all_machines(mut st)
+            t += 1u32
+        }
+        assert stack_is_empty(st.machines[0u64].slots[0u64])
+        assert st.machines[0u64].energy == 4000i32
+
+        // Double Crusher with auto_split splits 2 allium into both lanes and outputs 3+3=6 magenta dye!
+        let dc: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 5i32, y: 64i32, z: 0i32 }, MK_CRUSHER_DOUBLE, DIR_NORTH, st.cfg)
+        dc.energy = 20000i32
+        dc.auto_split = true
+        dc.slots[0u64] = stack_new(id_h("minecraft:allium"), 2i32, 0u32)
+        st.machines.push(move dc)
+        let t2: u32 = 0u32
+        while t2 < 150u32 {
+            tick_all_machines(mut st)
+            t2 += 1u32
+        }
+        assert stack_is_empty(st.machines[1u64].slots[0u64])
+        assert stack_is_empty(st.machines[1u64].slots[3u64])
+        assert st.machines[1u64].slots[1u64].item_hash == id_h("minecraft:magenta_dye")
+        assert st.machines[1u64].slots[1u64].count == 3i32
+        assert st.machines[1u64].slots[4u64].count == 3i32
+        // Exact energy: 2 lanes * 150 ticks * 40 CF/t = 12000 CF spent.
+        assert st.machines[1u64].energy == 8000i32
+    }
+}
+
+test "energizer_enervator_and_battery_box_conservation" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
+        let st: LiveState = live_state_new()
+        let en: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }, MK_ENERGIZER, DIR_NORTH, st.cfg)
+        en.energy = 5000i32
+        en.slots[0u64] = stack_new(aa_hash("single_battery"), 1i32, 0u32)
+        st.machines.push(move en)
+        let t: u32 = 0u32
+        while t < 5u32 {
+            tick_all_machines(mut st)
+            t += 1u32
+        }
+        assert st.machines[0u64].energy == 0i32
+        let charged: AaStack = st.machines[0u64].slots[0u64]
+        assert read_item_data(charged.meta_id).energy == 5000i32
+
+        // Move charged battery into Enervator -> drains all 5000 CF back and moves to output slot 1!
+        let ev: MachineNode = machine_node_new(BlockCoord { dim: 0i32, x: 4i32, y: 64i32, z: 0i32 }, MK_ENERVATOR, DIR_NORTH, st.cfg)
+        ev.slots[0u64] = charged
+        st.machines.push(move ev)
+        let t2: u32 = 0u32
+        while t2 < 5u32 {
+            tick_all_machines(mut st)
+            t2 += 1u32
+        }
+        assert st.machines[1u64].energy == 5000i32
+        assert stack_is_empty(st.machines[1u64].slots[0u64])
+        assert st.machines[1u64].slots[1u64].item_hash == aa_hash("single_battery")
+        assert read_item_data(st.machines[1u64].slots[1u64].meta_id).energy == 0i32
+    }
+}
+
+test "xp_solidifier_exact_xp_and_config_lifecycle" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    setup_sim_player(sim, 1u32, marrow.GAME_MODE_SURVIVAL, 0.5, 64.0, 0.5)
+    provide { marrow.SimHost(sim) } {
+        let _ = marrow.WorldWrite.chunk_force(0i32, 0i32, 0i32, true)
+        let _ = marrow.WorldWrite.player_add_xp(1u32, 45i32)
+        let st: LiveState = live_state_new()
+        let p: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }
+        st.machines.push(machine_node_new(p, MK_XP_SOLIDIFIER, DIR_NORTH, st.cfg))
+        st.sessions.push(OpenSession { player_id: 1u32, screen_id: SCR_MACHINE, pos: p, item_slot: 0u16, item_hash: 0u64, carried: stack_empty() })
+        // Click button 8 ("All"): 45 / 8 = 5 solidified_experience (40 XP deducted, 5 XP left!).
+        handle_c2s_packet(mut st, 1u32, enc_c2s_button(SCR_MACHINE, 8u16, 0i32))
+        tick_all_machines(mut st)
+        assert st.machines[0u64].slots[0u64].item_hash == aa_hash("solidified_experience")
+        assert st.machines[0u64].slots[0u64].count == 5i32
+        let (_, _, rem_xp) = marrow.WorldRead.player_xp(1u32)
+        assert rem_xp == 5i32
+
+        // Config save/load round-trip & clamping.
+        let c: AaConfig = config_default()
+        c.laser_relay_loss = false
+        c.farmer_area = 11i32
+        c.hide_energy_overlay = true
+        c.tiny_coal = false
+        config_save(c)
+        let c2: AaConfig = config_load()
+        assert !c2.laser_relay_loss && c2.farmer_area == 11i32 && c2.hide_energy_overlay && !c2.tiny_coal
+
+        // Lifecycle hooks: on_init -> on_world_load -> on_world_save -> on_shutdown.
+        on_init()
+        on_world_load()
+        on_world_save()
+        on_shutdown()
+    }
+}

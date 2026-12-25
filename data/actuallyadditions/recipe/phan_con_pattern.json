@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "actuallyadditions:phantom_connector",
+    "minecraft:paper"
+  ],
+  "result": {
+    "id": "actuallyadditions:phan_con_pattern"
+  }
+}

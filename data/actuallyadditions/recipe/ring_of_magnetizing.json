@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "minecraft:lapis_lazuli",
+    "I": "actuallyadditions:enori_crystal",
+    "O": "actuallyadditions:ring",
+    "R": "actuallyadditions:restonia_crystal"
+  },
+  "pattern": [
+    "RIB",
+    "IOI",
+    "BIR"
+  ],
+  "result": {
+    "id": "actuallyadditions:ring_of_magnetizing"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "minecraft:bucket",
+    "I": "actuallyadditions:phantom_itemface"
+  },
+  "pattern": [
+    "BIB"
+  ],
+  "result": {
+    "id": "actuallyadditions:phantom_liquiface"
+  }
+}

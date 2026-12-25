@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "pool": "minecraft:village/plains/houses",
+      "location": "actuallyadditions:andrew_period_house",
+      "weight": 10,
+      "projection": "rigid",
+      "element_type": "legacy_single",
+      "processors": "actuallyadditions:engineer_house"
+    },
+    {
+      "pool": "minecraft:village/snowy/houses",
+      "location": "actuallyadditions:andrew_period_house",
+      "weight": 10,
+      "projection": "rigid",
+      "element_type": "legacy_single",
+      "processors": "actuallyadditions:engineer_house"
+    },
+    {
+      "pool": "minecraft:village/savanna/houses",
+      "location": "actuallyadditions:andrew_period_house",
+      "weight": 10,
+      "projection": "rigid",
+      "element_type": "legacy_single",
+      "processors": "actuallyadditions:engineer_house"
+    },
+    {
+      "pool": "minecraft:village/taiga/houses",
+      "location": "actuallyadditions:andrew_period_house",
+      "weight": 10,
+      "projection": "rigid",
+      "element_type": "legacy_single",
+      "processors": "actuallyadditions:engineer_house"
+    },
+    {
+      "pool": "minecraft:village/desert/houses",
+      "location": "actuallyadditions:andrew_period_house",
+      "weight": 50,
+      "projection": "rigid",
+      "element_type": "legacy_single",
+      "processors": "actuallyadditions:engineer_house"
+    }
+  ]
+}

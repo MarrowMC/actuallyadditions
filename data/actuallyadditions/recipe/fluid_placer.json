@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "minecraft:bucket",
+    "P": "actuallyadditions:placer"
+  },
+  "pattern": [
+    "BPB"
+  ],
+  "result": {
+    "id": "actuallyadditions:fluid_placer"
+  }
+}

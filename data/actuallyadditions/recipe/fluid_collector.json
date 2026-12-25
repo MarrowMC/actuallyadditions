@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "B": "minecraft:bucket",
+    "F": "actuallyadditions:breaker"
+  },
+  "pattern": [
+    "BFB"
+  ],
+  "result": {
+    "id": "actuallyadditions:fluid_collector"
+  }
+}

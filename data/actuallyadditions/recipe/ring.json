@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "D": "#c:dusts/glowstone",
+    "G": "#c:ingots/gold",
+    "I": "#c:ingots/iron"
+  },
+  "pattern": [
+    "IGI",
+    "GDG",
+    "IGI"
+  ],
+  "result": {
+    "id": "actuallyadditions:ring"
+  }
+}
