@@ -6,7 +6,7 @@
 - **License:** MIT (`LICENSE-UPSTREAM`, blob `4595df5a347c2c8f7083c92574614b6db7b9d879`; relicensed by Ellpeck in `#1391` / `9d6118ef` / `717199ea`)
 - **Target:** Standalone Marrow (`v0.3.9+`, `691` opcodes, Blood `0.0.25`), unmodified vanilla Minecraft `26.4.1`
 - **Resource namespace:** `actuallyadditions`
-- **Status:** `SHIPPED` (`v0.0.1`; `78` `done`, `0` `blocked`, `0` `todo`, `1` `n/a` of `79` rows; zero stubs or fake workarounds)
+- **Status:** `SHIPPED` (`v0.0.2`; `78` `done`, `0` `blocked`, `0` `todo`, `1` `n/a` of `79` rows; zero stubs or fake workarounds)
 
 ## Upstream Exact Counts (`v1.3.26`)
 
