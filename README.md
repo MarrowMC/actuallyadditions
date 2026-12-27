@@ -6,7 +6,7 @@ Unofficial, clean-room [Marrow](https://marrowmc.com) port of [Actually Addition
 
 > **Unofficial port notice:** This project is not made by, endorsed by, or affiliated with Ellpeck, Mrbysco, Flanks255, or the upstream Actually Additions contributors. See `LICENSE`, `LICENSE-UPSTREAM`, and `THIRD_PARTY_NOTICES.md`.
 
-## What's Included (`v0.0.1`)
+## What's Included (`v0.0.2`)
 
 Full functional parity with upstream `v1.3.26` (`78` done, `1` external-mod `n/a`, `0` blocked in `PARITY.md`):
 

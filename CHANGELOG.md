@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-27 v0.0.2
+
+### Highlights
+
+- Water Bowls work again on Marrow `v0.3.17` and newer: right-clicking water with a bowl fills it. ([#6](https://github.com/MarrowMC/actuallyadditions/pull/6))
+- Requires Marrow `v0.3.17`.
+
+**Full Changelog**: https://github.com/MarrowMC/actuallyadditions/compare/v0.0.1...v0.0.2
+
 ## 2026-12-26 v0.0.1
 
 Initial unofficial Marrow port of Actually Additions `v1.3.26` for standalone Minecraft `26.4.1`.

@@ -6,7 +6,7 @@ namespace actuallyadditions
 /// Mod ID and Minecraft resource namespace.
 pub const AA_NS: str = "actuallyadditions"
 /// Mod version string.
-pub const AA_VERSION: str = "0.0.1"
+pub const AA_VERSION: str = "0.0.2"
 /// Creative tab path (`actuallyadditions:tab`).
 pub const AA_TAB_PATH: str = "tab"
 /// Scoped namespace for the `age` (0..7) crop `MBSP` property.
