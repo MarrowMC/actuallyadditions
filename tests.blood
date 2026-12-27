@@ -671,6 +671,8 @@ test "shock_suppressor_explosion_detonate_simhost" {
             source_entity: ai.ENTITY_NULL,
             block_count: 4u32,
             entity_count: 0u32,
+            interaction: marrow.EXPLOSION_DESTROY,
+            fire: false,
         }
         assert handle_explosion_detonate(mut st, ev)
         let (kept_b, _) = marrow.sim_end_explosion(sim)
