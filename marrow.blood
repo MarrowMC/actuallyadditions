@@ -28,7 +28,7 @@ Mod {
         Link { key: "modmenu.curseforge", url: "https://www.curseforge.com/minecraft/mc-mods/actually-additions" },
         Link { key: "actuallyadditions.upstream", url: "https://github.com/Ellpeck/ActuallyAdditions" }
     ]
-    namespaces: ["actuallyadditions"]
+    namespaces: ["actuallyadditions", "actuallyadditions_age7"]
     has_config_screen: true
     include_c_tags: true
     caps: [.Machine, .Render, .WorldRead, .WorldWrite, .Gen, .Input, .Hud, .Assets, .Net, .Save]
