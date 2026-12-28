@@ -5,6 +5,8 @@
 ### Highlights
 
 - Water Bowls work again on Marrow `v0.3.17` and newer: right-clicking water with a bowl fills it. ([#6](https://github.com/MarrowMC/actuallyadditions/pull/6))
+- Fluids are counted correctly when they move between this mod and other mods. Before, amounts could be off by a factor of 81. ([#10](https://github.com/MarrowMC/actuallyadditions/pull/10))
+- Machines can take a fluid from tanks of other mods without knowing beforehand which one is in there. ([#10](https://github.com/MarrowMC/actuallyadditions/pull/10))
 - Requires Marrow `v0.3.17`.
 
 **Full Changelog**: https://github.com/MarrowMC/actuallyadditions/compare/v0.0.1...v0.0.2
