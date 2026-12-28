@@ -802,3 +802,96 @@ test "sack_auto_insert_pickup_and_pending_drops_simhost" {
         let _ = sync_creative_tab_charged()
     }
 }
+
+test "issue_9_portbus_fluid_units_and_remainder_conservation" {
+    assert pb_mb_to_units(0i64) == 0i64
+    assert pb_mb_to_units(-1i64) == 0i64
+    assert pb_mb_to_units(1000i64) == 81_000i64
+    assert pb_mb_to_units(std.i64.MAX) == std.i64.MAX
+    assert pb_units_to_mb(80i64) == 0i64
+    assert pb_units_to_mb(81i64) == 1i64
+
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let st: LiveState = live_state_new()
+    let p_placer: BlockCoord = BlockCoord { dim: 0i32, x: 1i32, y: 64i32, z: 0i32 }
+    let p_coll: BlockCoord = BlockCoord { dim: 0i32, x: 2i32, y: 64i32, z: 0i32 }
+    let p_ext: BlockCoord = BlockCoord { dim: 0i32, x: 5i32, y: 64i32, z: 0i32 }
+    let water: u64 = id_h("minecraft:water")
+
+    let mp: MachineNode = machine_node_new(p_placer, MK_FLUID_PLACER, DIR_NORTH, st.cfg)
+    let mc: MachineNode = machine_node_new(p_coll, MK_FLUID_COLLECTOR, DIR_NORTH, st.cfg)
+    let placer_cap_mb: i64 = mp.tank_a.cap.to_i64()
+    mc.tank_a.fluid_hash = water
+    mc.tank_a.amount = 500i32
+    st.machines.push(move mp)
+    st.machines.push(move mc)
+
+    provide { marrow.SimHost(sim) } {
+        portbus_register_machine(mut st.machines[0u64])
+        assert st.machines[0u64].ports_registered
+
+        // Sub-mB (< 81) insert replies 0 without voiding.
+        let rq: marrow.PortIoRequest = marrow.port_io_request_empty()
+        rq.op = marrow.PORT_IO_OP_INSERT
+        rq.domain = marrow.PORT_DOMAIN_FLUID
+        rq.dim = 0i32; rq.x = 1i32; rq.y = 64i32; rq.z = 0i32
+        rq.resource_hash = water; rq.amount = 80i64
+        marrow.sim_set_port_io_request(sim, .Some(rq))
+        handle_port_io(mut st, rq)
+        let .Some(r0) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r0.amount_or_total == 0i64
+        assert st.machines[0u64].tank_a.amount == 0i32
+
+        // 100 mB + 40 droplets -> inserts exact 8100 (100 mB).
+        rq.amount = 8140i64
+        marrow.sim_set_port_io_request(sim, .Some(rq))
+        handle_port_io(mut st, rq)
+        let .Some(r1) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r1.amount_or_total == 8100i64
+        assert st.machines[0u64].tank_a.amount == 100i32
+
+        // QUERY returns 8100 / (cap_mb * 81).
+        let qq: marrow.PortIoRequest = marrow.port_io_request_empty()
+        qq.op = marrow.PORT_IO_OP_QUERY
+        qq.domain = marrow.PORT_DOMAIN_FLUID
+        qq.dim = 0i32; qq.x = 1i32; qq.y = 64i32; qq.z = 0i32
+        qq.slot_start = 0u32; qq.amount = 4i64
+        marrow.sim_set_port_io_request(sim, .Some(qq))
+        handle_port_io(mut st, qq)
+        let .Some(rq_rep) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rq_rep.slots.len() == 1u64
+        assert rq_rep.slots[0u64].amount == 8100i64
+        assert rq_rep.slots[0u64].capacity == placer_cap_mb * 81i64
+
+        // Overflow-safe INSERT with i64.MAX (simulate).
+        rq.amount = std.i64.MAX; rq.simulate = true
+        marrow.sim_set_port_io_request(sim, .Some(rq))
+        handle_port_io(mut st, rq)
+        let .Some(rm) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rm.amount_or_total == (placer_cap_mb - 100i64) * 81i64
+
+        // EXTRACT from Fluid Collector: 1620 + 79 -> exact 1620 (20 mB).
+        let eq: marrow.PortIoRequest = marrow.port_io_request_empty()
+        eq.op = marrow.PORT_IO_OP_EXTRACT
+        eq.domain = marrow.PORT_DOMAIN_FLUID
+        eq.dim = 0i32; eq.x = 2i32; eq.y = 64i32; eq.z = 0i32
+        eq.resource_hash = water; eq.amount = 1699i64
+        marrow.sim_set_port_io_request(sim, .Some(eq))
+        handle_port_io(mut st, eq)
+        let .Some(re) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert re.amount_or_total == 1620i64
+        assert st.machines[1u64].tank_a.amount == 480i32
+
+        // External world_fluid_insert & world_fluid_extract (incl. want_fluid == 0 and < 81 remainder).
+        assert marrow.WorldWrite.port_register(0i32, 5i32, 64i32, 0i32, FACE_NONE, marrow.PORT_DOMAIN_FLUID, marrow.PORT_ACCESS_BOTH, 81_030i64)
+        assert world_fluid_insert(mut st, p_ext, FACE_NONE, water, 1000i32, false, p_placer) == 1000i32
+        // Only 30 droplets of room left -> inserting 1 mB returns 0 and leaves 81_000 unchanged.
+        assert world_fluid_insert(mut st, p_ext, FACE_NONE, water, 1i32, false, p_placer) == 0i32
+        assert marrow.WorldWrite.port_insert(0i32, 5i32, 64i32, 0i32, FACE_NONE, marrow.PORT_DOMAIN_FLUID, water, 0u32, 30i64, false) == 30i64
+        let (got_fh, got_mb): (u64, i32) = world_fluid_extract(mut st, p_ext, FACE_NONE, 0u64, 2000i32, false, p_placer)
+        assert got_fh == water && got_mb == 1000i32
+        // Exact 30-droplet remainder preserved in external tank!
+        assert marrow.WorldWrite.port_extract(0i32, 5i32, 64i32, 0i32, FACE_NONE, marrow.PORT_DOMAIN_FLUID, water, 0u32, 81_000i64, true) == 30i64
+    }
+}
