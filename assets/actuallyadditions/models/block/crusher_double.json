@@ -1067,15 +1067,6 @@
           ],
           "rotation": 180,
           "texture": "#side_animation"
-        },
-        "down": {
-          "uv": [
-            4,
-            4,
-            12,
-            12
-          ],
-          "texture": "#missing"
         }
       }
     },
@@ -1685,15 +1676,6 @@
         ]
       },
       "faces": {
-        "north": {
-          "uv": [
-            0,
-            0,
-            14,
-            15
-          ],
-          "texture": "#missing"
-        },
         "east": {
           "uv": [
             1,

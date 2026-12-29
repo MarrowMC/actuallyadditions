@@ -62,15 +62,6 @@
             16
           ],
           "texture": "#side"
-        },
-        "down": {
-          "uv": [
-            0,
-            0,
-            2,
-            2
-          ],
-          "texture": "#missing"
         }
       }
     },
@@ -130,15 +121,6 @@
             16
           ],
           "texture": "#side"
-        },
-        "down": {
-          "uv": [
-            0,
-            0,
-            2,
-            2
-          ],
-          "texture": "#missing"
         }
       }
     },
@@ -198,15 +180,6 @@
             12
           ],
           "texture": "#side"
-        },
-        "down": {
-          "uv": [
-            0,
-            0,
-            2,
-            2
-          ],
-          "texture": "#missing"
         }
       }
     },
@@ -266,15 +239,6 @@
             12
           ],
           "texture": "#side"
-        },
-        "down": {
-          "uv": [
-            0,
-            0,
-            2,
-            2
-          ],
-          "texture": "#missing"
         }
       }
     },
