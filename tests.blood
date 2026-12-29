@@ -895,3 +895,195 @@ test "issue_9_portbus_fluid_units_and_remainder_conservation" {
         assert marrow.WorldWrite.port_extract(0i32, 5i32, 64i32, 0i32, FACE_NONE, marrow.PORT_DOMAIN_FLUID, water, 0u32, 81_000i64, true) == 30i64
     }
 }
+
+test "issue_13_phantom_liquiface_port_query" {
+    let sim = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    let st: LiveState = live_state_new()
+    let p_liq: BlockCoord = BlockCoord { dim: 0i32, x: 0i32, y: 64i32, z: 0i32 }
+    let p_coll: BlockCoord = BlockCoord { dim: 0i32, x: 4i32, y: 64i32, z: 0i32 }
+    let p_liq2: BlockCoord = BlockCoord { dim: 0i32, x: 2i32, y: 64i32, z: 0i32 }
+    let p_far: BlockCoord = BlockCoord { dim: 0i32, x: 25i32, y: 64i32, z: 0i32 }
+    let p_dim: BlockCoord = BlockCoord { dim: -1i32, x: 1i32, y: 64i32, z: 0i32 }
+    let p_barrel: BlockCoord = BlockCoord { dim: 0i32, x: 1i32, y: 64i32, z: 0i32 }
+    let p_ext: BlockCoord = BlockCoord { dim: 0i32, x: 6i32, y: 64i32, z: 0i32 }
+    let water: u64 = id_h("minecraft:water")
+    let oil_a: u64 = aa_hash("canola_oil")
+    let oil_b: u64 = aa_hash("refined_canola_oil")
+
+    let ml: MachineNode = machine_node_new(p_liq, MK_PHANTOM_LIQUIFACE, DIR_NORTH, st.cfg)
+    ml.has_bound = true
+    ml.bound_pos = p_coll
+    let mc: MachineNode = machine_node_new(p_coll, MK_FLUID_COLLECTOR, DIR_NORTH, st.cfg)
+    let coll_cap_u: i64 = mc.tank_a.cap.to_i64() * 81i64
+    mc.tank_a.fluid_hash = water
+    mc.tank_a.amount = 1000i32
+    let ml2: MachineNode = machine_node_new(p_liq2, MK_PHANTOM_LIQUIFACE, DIR_NORTH, st.cfg)
+    ml2.has_bound = true
+    ml2.bound_pos = p_coll
+    let mf: MachineNode = machine_node_new(p_far, MK_FLUID_COLLECTOR, DIR_NORTH, st.cfg)
+    mf.tank_a.fluid_hash = water
+    mf.tank_a.amount = 500i32
+    let md: MachineNode = machine_node_new(p_dim, MK_FLUID_COLLECTOR, DIR_NORTH, st.cfg)
+    md.tank_a.fluid_hash = water
+    md.tank_a.amount = 500i32
+    let mb: MachineNode = machine_node_new(p_barrel, MK_FERMENTING_BARREL, DIR_NORTH, st.cfg)
+    let barrel_cap_u: i64 = mb.tank_a.cap.to_i64() * 81i64
+    mb.tank_a.fluid_hash = oil_a
+    mb.tank_a.amount = 250i32
+    mb.tank_b.fluid_hash = oil_b
+    mb.tank_b.amount = 750i32
+
+    st.machines.push(move ml)
+    st.machines.push(move mc)
+    st.machines.push(move ml2)
+    st.machines.push(move mf)
+    st.machines.push(move md)
+    st.machines.push(move mb)
+
+    provide { marrow.SimHost(sim) } {
+        portbus_register_all(mut st)
+
+        // Direct query on Fluid Collector vs proxy query on bound Phantom Liquiface.
+        let qc: marrow.PortIoRequest = marrow.port_io_request_empty()
+        qc.op = marrow.PORT_IO_OP_QUERY
+        qc.domain = marrow.PORT_DOMAIN_FLUID
+        qc.dim = 0i32; qc.x = 4i32; qc.y = 64i32; qc.z = 0i32
+        qc.slot_start = 0u32; qc.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(qc))
+        handle_port_io(mut st, qc)
+        let .Some(rc) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+
+        let ql: marrow.PortIoRequest = marrow.port_io_request_empty()
+        ql.op = marrow.PORT_IO_OP_QUERY
+        ql.domain = marrow.PORT_DOMAIN_FLUID
+        ql.dim = 0i32; ql.x = 0i32; ql.y = 64i32; ql.z = 0i32
+        ql.slot_start = 0u32; ql.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rl) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+
+        assert rc.amount_or_total == 1i64 && rl.amount_or_total == 1i64
+        assert rc.slots.len() == 1u64 && rl.slots.len() == 1u64
+        assert rl.slots[0u64] == rc.slots[0u64]
+        assert rl.slots[0u64].resource_hash == water
+        assert rl.slots[0u64].meta_id == 0u32
+        assert rl.slots[0u64].amount == 81_000i64
+        assert rl.slots[0u64].capacity == coll_cap_u
+
+        // Extract 81,000 units through the Liquiface and confirm subsequent query reflects 0.
+        let eq: marrow.PortIoRequest = marrow.port_io_request_empty()
+        eq.op = marrow.PORT_IO_OP_EXTRACT
+        eq.domain = marrow.PORT_DOMAIN_FLUID
+        eq.dim = 0i32; eq.x = 0i32; eq.y = 64i32; eq.z = 0i32
+        eq.resource_hash = water; eq.amount = 81_000i64
+        marrow.sim_set_port_io_request(sim, .Some(eq))
+        handle_port_io(mut st, eq)
+        let .Some(re) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert re.amount_or_total == 81_000i64
+        assert st.machines[1u64].tank_a.amount == 0i32
+
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rl_after) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rl_after.amount_or_total == 1i64 && rl_after.slots.len() == 1u64
+        assert rl_after.slots[0u64].resource_hash == 0u64
+        assert rl_after.slots[0u64].amount == 0i64
+        assert rl_after.slots[0u64].capacity == coll_cap_u
+
+        // Unbound, self, out-of-range, cross-dim, phantom-chain, and depth-cap guards return empty.
+        st.machines[0u64].has_bound = false
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(r_unb) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r_unb.amount_or_total == 0i64 && r_unb.slots.is_empty()
+
+        st.machines[0u64].has_bound = true
+        st.machines[0u64].bound_pos = p_liq
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(r_self) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r_self.amount_or_total == 0i64 && r_self.slots.is_empty()
+
+        st.machines[0u64].bound_pos = p_far
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(r_far) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r_far.amount_or_total == 0i64 && r_far.slots.is_empty()
+
+        st.machines[0u64].bound_pos = p_dim
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(r_dim) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r_dim.amount_or_total == 0i64 && r_dim.slots.is_empty()
+
+        st.machines[0u64].bound_pos = p_liq2
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(r_chain) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r_chain.amount_or_total == 0i64 && r_chain.slots.is_empty()
+
+        st.machines[0u64].bound_pos = p_coll
+        st.port_depth = MAX_PORT_DEPTH
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        st.port_depth = 0u8
+        let .Some(r_depth) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert r_depth.amount_or_total == 0i64 && r_depth.slots.is_empty()
+
+        // Two-tank target pagination (slot_start / amount) and adjacent query_face self-loop guard.
+        st.machines[0u64].bound_pos = p_barrel
+        ql.query_face = DIR_WEST; ql.slot_start = 0u32; ql.amount = 1i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rb0) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rb0.amount_or_total == 2i64 && rb0.slots.len() == 1u64
+        assert rb0.slots[0u64].resource_hash == oil_a && rb0.slots[0u64].amount == 250i64 * 81i64 && rb0.slots[0u64].capacity == barrel_cap_u
+
+        ql.slot_start = 1u32; ql.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rb1) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rb1.amount_or_total == 2i64 && rb1.slots.len() == 1u64
+        assert rb1.slots[0u64].resource_hash == oil_b && rb1.slots[0u64].amount == 750i64 * 81i64 && rb1.slots[0u64].capacity == barrel_cap_u
+
+        ql.slot_start = 2u32; ql.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rb2) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rb2.amount_or_total == 2i64 && rb2.slots.is_empty()
+
+        ql.slot_start = 0u32; ql.amount = 0i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rb_zero) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rb_zero.amount_or_total == 2i64 && rb_zero.slots.is_empty()
+
+        ql.query_face = DIR_EAST; ql.slot_start = 0u32; ql.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rb_loop) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rb_loop.amount_or_total == 0i64 && rb_loop.slots.is_empty()
+
+        // External PortBus fluid endpoint forwarding and pagination.
+        assert marrow.WorldWrite.port_register(0i32, 6i32, 64i32, 0i32, FACE_NONE, marrow.PORT_DOMAIN_FLUID, marrow.PORT_ACCESS_BOTH, 162_000i64)
+        assert marrow.WorldWrite.port_insert(0i32, 6i32, 64i32, 0i32, FACE_NONE, marrow.PORT_DOMAIN_FLUID, water, 0u32, 40_500i64, false) == 40_500i64
+        st.machines[0u64].bound_pos = p_ext
+        ql.query_face = FACE_NONE; ql.slot_start = 0u32; ql.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rx0) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rx0.amount_or_total == 1i64 && rx0.slots.len() == 1u64
+        assert rx0.slots[0u64].resource_hash == water
+        assert rx0.slots[0u64].meta_id == 0u32
+        assert rx0.slots[0u64].amount == 40_500i64
+        assert rx0.slots[0u64].capacity == 162_000i64
+
+        ql.slot_start = 1u32; ql.amount = 8i64
+        marrow.sim_set_port_io_request(sim, .Some(ql))
+        handle_port_io(mut st, ql)
+        let .Some(rx1) = marrow.sim_take_port_io_reply(sim) else { assert false; return }
+        assert rx1.amount_or_total == 1i64 && rx1.slots.is_empty()
+        assert st.port_depth == 0u8
+    }
+}

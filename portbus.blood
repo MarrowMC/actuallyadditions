@@ -880,20 +880,31 @@ pub fn handle_port_io(mut st: LiveState, req: marrow.PortIoRequest) needs { marr
     }
     if req.domain == marrow.PORT_DOMAIN_FLUID {
         if req.op == marrow.PORT_IO_OP_QUERY {
-            let ta: AaTank = st.machines[idx].tank_a
-            let tb: AaTank = st.machines[idx].tank_b
-            if tb.cap > 0i32 {
-                let vs: [marrow.PortSlotView; 2] = [
-                    marrow.PortSlotView { resource_hash: ta.fluid_hash, amount: pb_mb_to_units(ta.amount.to_i64()), capacity: pb_mb_to_units(ta.cap.to_i64()), meta_id: 0u32, flags: 0u32 },
-                    marrow.PortSlotView { resource_hash: tb.fluid_hash, amount: pb_mb_to_units(tb.amount.to_i64()), capacity: pb_mb_to_units(tb.cap.to_i64()), meta_id: 0u32, flags: 0u32 },
-                ]
-                let _: bool = marrow.port_io_reply_slots(2u32, vs)
-            } else {
-                let vs: [marrow.PortSlotView; 1] = [
-                    marrow.PortSlotView { resource_hash: ta.fluid_hash, amount: pb_mb_to_units(ta.amount.to_i64()), capacity: pb_mb_to_units(ta.cap.to_i64()), meta_id: 0u32, flags: 0u32 },
-                ]
-                let _: bool = marrow.port_io_reply_slots(1u32, vs)
+            if st.machines[idx].kind == MK_PHANTOM_LIQUIFACE {
+                if st.port_depth < MAX_PORT_DEPTH {
+                    if resolve_phantom_target(st.machines.view_of(), idx) is .Some(tgt) {
+                        if tgt != from_pos {
+                            if find_machine(st.machines.view_of(), tgt) is .Some(ti) {
+                                reply_machine_fluid_slots(st.machines[ti], req.slot_start, req.amount)
+                                return
+                            }
+                            let buf: [marrow.PortSlotView; 64] = [marrow.port_slot_view_empty(); 64]
+                            let want: u64 = if req.amount <= 0i64 { 0u64 } else if req.amount.to_u64() > 64u64 { 64u64 } else { req.amount.to_u64() }
+                            st.port_depth += 1u8
+                            let total: u32 = marrow.WorldRead.port_slots_query(tgt.dim, tgt.x, tgt.y, tgt.z, FACE_NONE, marrow.PORT_DOMAIN_FLUID, req.slot_start, mut buf[0u64..want])
+                            st.port_depth -= 1u8
+                            let rem: u64 = if total > req.slot_start { (total - req.slot_start).to_u64() } else { 0u64 }
+                            let cnt: u64 = if rem < want { rem } else { want }
+                            let _: bool = marrow.port_io_reply_slots(total, buf[0u64..cnt])
+                            return
+                        }
+                    }
+                }
+                let empty: [marrow.PortSlotView; 0] = []
+                let _: bool = marrow.port_io_reply_slots(0u32, empty)
+                return
             }
+            reply_machine_fluid_slots(st.machines[idx], req.slot_start, req.amount)
             return
         }
         let req_mb: i64 = pb_units_to_mb(req.amount)
@@ -976,6 +987,37 @@ pub fn handle_port_io(mut st: LiveState, req: marrow.PortIoRequest) needs { marr
         }
     }
     let _: bool = marrow.port_io_reply_amount(0i64)
+}
+
+priv fn reply_machine_fluid_slots(m: MachineNode, slot_start: u32, max_slots: i64) needs { marrow.WorldWrite } {
+    let ta: AaTank = m.tank_a
+    let tb: AaTank = m.tank_b
+    let page: [marrow.PortSlotView; 2] = [marrow.port_slot_view_empty(); 2]
+    let n: u64 = 0u64
+    if ta.cap > 0i32 {
+        page[n] = marrow.PortSlotView {
+            resource_hash: ta.fluid_hash,
+            amount: pb_mb_to_units(ta.amount.to_i64()),
+            capacity: pb_mb_to_units(ta.cap.to_i64()),
+            meta_id: 0u32,
+            flags: 0u32,
+        }
+        n += 1u64
+    }
+    if tb.cap > 0i32 {
+        page[n] = marrow.PortSlotView {
+            resource_hash: tb.fluid_hash,
+            amount: pb_mb_to_units(tb.amount.to_i64()),
+            capacity: pb_mb_to_units(tb.cap.to_i64()),
+            meta_id: 0u32,
+            flags: 0u32,
+        }
+        n += 1u64
+    }
+    let s0: u64 = if slot_start.to_u64() > n { n } else { slot_start.to_u64() }
+    let rem: u64 = n - s0
+    let want: u64 = if max_slots <= 0i64 { 0u64 } else if max_slots.to_u64() > rem { rem } else { max_slots.to_u64() }
+    let _: bool = marrow.port_io_reply_slots(n.to_u32(), page[s0..(s0 + want)])
 }
 
 priv fn reply_machine_item_slots(m: MachineNode, slot_start: u32) needs { marrow.WorldWrite } {
