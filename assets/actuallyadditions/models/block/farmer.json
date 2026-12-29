@@ -1231,15 +1231,6 @@
         14
       ],
       "faces": {
-        "east": {
-          "uv": [
-            0,
-            0,
-            12,
-            15
-          ],
-          "texture": "#missing"
-        },
         "west": {
           "uv": [
             2,
@@ -1290,15 +1281,6 @@
             16
           ],
           "texture": "#side"
-        },
-        "west": {
-          "uv": [
-            0,
-            0,
-            12,
-            15
-          ],
-          "texture": "#missing"
         },
         "up": {
           "uv": [
