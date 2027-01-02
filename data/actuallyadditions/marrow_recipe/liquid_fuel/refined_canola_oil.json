@@ -1,9 +1,12 @@
 {
   "type": "actuallyadditions:liquid_fuel",
-  "burn_time": 120,
-  "fuel": {
-    "amount": 50,
-    "id": "actuallyadditions:refined_canola_oil"
-  },
-  "total_energy": 9600
+  "duration_ticks": 120,
+  "energy": 9600,
+  "inputs": [
+    {
+      "fluid": "actuallyadditions:refined_canola_oil",
+      "amount": 50
+    }
+  ],
+  "outputs": []
 }

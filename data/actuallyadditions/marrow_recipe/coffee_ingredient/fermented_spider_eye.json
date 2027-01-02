@@ -1,14 +1,23 @@
 {
   "type": "actuallyadditions:coffee_ingredient",
+  "inputs": [
+    {
+      "item": "minecraft:fermented_spider_eye",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:coffee_cup",
+      "count": 1
+    }
+  ],
+  "max_amplifier": 2,
   "effects": [
     {
       "amplifier": 0,
       "duration": 25,
       "effect": "minecraft:invisibility"
     }
-  ],
-  "ingredient": {
-    "item": "minecraft:fermented_spider_eye"
-  },
-  "max_amplifier": 2
+  ]
 }

@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:bone"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 6,
-        "id": "minecraft:bone_meal"
-      }
+      "item": "minecraft:bone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:bone_meal",
+      "count": 6
     }
   ]
 }

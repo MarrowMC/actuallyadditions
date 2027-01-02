@@ -1,0 +1,12 @@
+{
+  "id": "actuallyadditions:pressing",
+  "title_key": "container.actuallyadditions.canola_press",
+  "title": "Canola Press",
+  "icon": "actuallyadditions:canola_press",
+  "workstations": [
+    "actuallyadditions:canola_press"
+  ],
+  "layout": "fluid_processing",
+  "energy_unit": "FE",
+  "sort_order": 60
+}

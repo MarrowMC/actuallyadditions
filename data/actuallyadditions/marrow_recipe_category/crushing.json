@@ -1,0 +1,13 @@
+{
+  "id": "actuallyadditions:crushing",
+  "title_key": "container.actuallyadditions.crusher",
+  "title": "Crusher",
+  "icon": "actuallyadditions:crusher",
+  "workstations": [
+    "actuallyadditions:crusher",
+    "actuallyadditions:crusher_double"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 50
+}

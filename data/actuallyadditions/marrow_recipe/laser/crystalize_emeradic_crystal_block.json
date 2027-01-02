@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:laser",
   "energy": 1000,
-  "ingredient": {
-    "tag": "c:storage_blocks/emerald"
-  },
-  "result": {
-    "id": "actuallyadditions:emeradic_crystal_block"
-  }
+  "inputs": [
+    {
+      "tag": "c:storage_blocks/emerald",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:emeradic_crystal_block",
+      "count": 1
+    }
+  ]
 }

@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:laser",
   "energy": 400,
-  "ingredient": {
-    "tag": "c:storage_blocks/redstone"
-  },
-  "result": {
-    "id": "actuallyadditions:restonia_crystal_block"
-  }
+  "inputs": [
+    {
+      "tag": "c:storage_blocks/redstone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:restonia_crystal_block",
+      "count": 1
+    }
+  ]
 }

@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:color_change",
-  "ingredient": {
-    "item": "minecraft:light_gray_wool"
-  },
-  "result": {
-    "count": 1,
-    "id": "minecraft:cyan_wool"
-  }
+  "energy": 200,
+  "inputs": [
+    {
+      "item": "minecraft:light_gray_wool",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:cyan_wool",
+      "count": 1
+    }
+  ]
 }

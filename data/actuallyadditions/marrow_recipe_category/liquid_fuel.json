@@ -1,0 +1,12 @@
+{
+  "id": "actuallyadditions:liquid_fuel",
+  "title_key": "container.actuallyadditions.oilGenerator",
+  "title": "Oil Generator",
+  "icon": "actuallyadditions:oil_generator",
+  "workstations": [
+    "actuallyadditions:oil_generator"
+  ],
+  "layout": "fluid_processing",
+  "energy_unit": "FE",
+  "sort_order": 80
+}

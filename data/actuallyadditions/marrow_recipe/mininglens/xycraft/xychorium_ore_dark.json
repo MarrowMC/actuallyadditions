@@ -1,12 +1,18 @@
 {
   "type": "actuallyadditions:mining_lens",
-  "ingredient": {
-    "tag": "actuallyadditions:stone_ore_replaceables"
-  },
-  "result": {
-    "count": 1,
-    "id": "xycraft_world:xychorium_ore_stone_dark"
-  },
+  "energy": 60000,
+  "inputs": [
+    {
+      "tag": "actuallyadditions:stone_ore_replaceables",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "xycraft_world:xychorium_ore_stone_dark",
+      "count": 1
+    }
+  ],
   "weight": 300,
   "optional_mod": "xycraft_world"
 }

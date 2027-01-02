@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:pitcher_plant"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 4,
-        "id": "minecraft:cyan_dye"
-      }
+      "item": "minecraft:pitcher_plant",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:cyan_dye",
+      "count": 4
     }
   ]
 }

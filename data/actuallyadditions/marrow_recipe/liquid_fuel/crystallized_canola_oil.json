@@ -1,9 +1,12 @@
 {
   "type": "actuallyadditions:liquid_fuel",
-  "burn_time": 280,
-  "fuel": {
-    "amount": 50,
-    "id": "actuallyadditions:crystallized_oil"
-  },
-  "total_energy": 28000
+  "duration_ticks": 280,
+  "energy": 28000,
+  "inputs": [
+    {
+      "fluid": "actuallyadditions:crystallized_oil",
+      "amount": 50
+    }
+  ],
+  "outputs": []
 }

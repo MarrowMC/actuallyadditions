@@ -1,0 +1,13 @@
+{
+  "id": "actuallyadditions:empowering",
+  "title_key": "container.actuallyadditions.empowerer",
+  "title": "Empowerer",
+  "icon": "actuallyadditions:empowerer",
+  "workstations": [
+    "actuallyadditions:empowerer",
+    "actuallyadditions:display_stand"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 40
+}

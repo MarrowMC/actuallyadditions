@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:laser",
   "energy": 30000,
-  "ingredient": {
-    "item": "minecraft:quartz"
-  },
-  "result": {
-    "id": "minecraft:prismarine_shard"
-  }
+  "inputs": [
+    {
+      "item": "minecraft:quartz",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:prismarine_shard",
+      "count": 1
+    }
+  ]
 }

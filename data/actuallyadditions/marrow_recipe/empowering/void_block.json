@@ -1,27 +1,35 @@
 {
   "type": "actuallyadditions:empowering",
-  "base": {
-    "item": "actuallyadditions:void_crystal_block"
-  },
-  "color": 3355443,
-  "energy": 50000,
-  "modifiers": [
+  "duration_ticks": 500,
+  "energy": 200000,
+  "energy_per_stand": 50000,
+  "inputs": [
     {
-      "tag": "c:dyes/black"
+      "item": "actuallyadditions:void_crystal_block",
+      "count": 1
     },
     {
-      "tag": "minecraft:coals"
+      "tag": "c:dyes/black",
+      "count": 1
     },
     {
-      "item": "minecraft:flint"
+      "tag": "minecraft:coals",
+      "count": 1
     },
     {
-      "tag": "c:stones"
+      "item": "minecraft:flint",
+      "count": 1
+    },
+    {
+      "tag": "c:stones",
+      "count": 1
     }
   ],
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:empowered_void_crystal_block"
-  },
-  "time": 500
+  "outputs": [
+    {
+      "item": "actuallyadditions:empowered_void_crystal_block",
+      "count": 1
+    }
+  ],
+  "color": 3355443
 }

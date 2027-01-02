@@ -1,14 +1,23 @@
 {
   "type": "actuallyadditions:coffee_ingredient",
+  "inputs": [
+    {
+      "item": "minecraft:blaze_powder",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:coffee_cup",
+      "count": 1
+    }
+  ],
+  "max_amplifier": 4,
   "effects": [
     {
       "amplifier": 0,
       "duration": 15,
       "effect": "minecraft:strength"
     }
-  ],
-  "ingredient": {
-    "item": "minecraft:blaze_powder"
-  },
-  "max_amplifier": 4
+  ]
 }

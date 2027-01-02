@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:blaze_rod"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 3,
-        "id": "minecraft:blaze_powder"
-      }
+      "item": "minecraft:blaze_rod",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:blaze_powder",
+      "count": 3
     }
   ]
 }

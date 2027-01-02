@@ -1,4 +1,16 @@
 {
   "type": "marrow:custom_crafting",
-  "id": "actuallyadditions:drill_coloring/dye_drill_purple"
+  "id": "actuallyadditions:drill_coloring/dye_drill_purple",
+  "category": "equipment",
+  "group": "actuallyadditions:drill_coloring",
+  "pattern": [
+    "DY"
+  ],
+  "key": {
+    "D": "#actuallyadditions:drills",
+    "Y": "#c:dyes/purple"
+  },
+  "result": {
+    "id": "actuallyadditions:drill_purple"
+  }
 }

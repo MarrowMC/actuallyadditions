@@ -1,8 +1,17 @@
 {
   "type": "actuallyadditions:coffee_ingredient",
-  "extra_text": "jei.actuallyadditions.coffee.extra.milk",
-  "ingredient": {
-    "item": "minecraft:milk_bucket"
-  },
-  "max_amplifier": 0
+  "inputs": [
+    {
+      "item": "minecraft:milk_bucket",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:coffee_cup",
+      "count": 1
+    }
+  ],
+  "max_amplifier": 0,
+  "extra_text": "jei.actuallyadditions.coffee.extra.milk"
 }

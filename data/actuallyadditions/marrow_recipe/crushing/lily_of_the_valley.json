@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:lily_of_the_valley"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 3,
-        "id": "minecraft:white_dye"
-      }
+      "item": "minecraft:lily_of_the_valley",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:white_dye",
+      "count": 3
     }
   ]
 }

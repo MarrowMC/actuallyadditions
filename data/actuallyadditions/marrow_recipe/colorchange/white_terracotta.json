@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:color_change",
-  "ingredient": {
-    "item": "minecraft:black_terracotta"
-  },
-  "result": {
-    "count": 1,
-    "id": "minecraft:white_terracotta"
-  }
+  "energy": 200,
+  "inputs": [
+    {
+      "item": "minecraft:black_terracotta",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:white_terracotta",
+      "count": 1
+    }
+  ]
 }

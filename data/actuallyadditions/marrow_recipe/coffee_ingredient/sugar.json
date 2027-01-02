@@ -1,14 +1,23 @@
 {
   "type": "actuallyadditions:coffee_ingredient",
+  "inputs": [
+    {
+      "item": "minecraft:sugar",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:coffee_cup",
+      "count": 1
+    }
+  ],
+  "max_amplifier": 4,
   "effects": [
     {
       "amplifier": 0,
       "duration": 30,
       "effect": "minecraft:speed"
     }
-  ],
-  "ingredient": {
-    "item": "minecraft:sugar"
-  },
-  "max_amplifier": 4
+  ]
 }

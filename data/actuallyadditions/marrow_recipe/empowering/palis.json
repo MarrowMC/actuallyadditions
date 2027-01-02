@@ -1,27 +1,35 @@
 {
   "type": "actuallyadditions:empowering",
-  "base": {
-    "item": "actuallyadditions:palis_crystal"
-  },
-  "color": 2437779,
-  "energy": 5000,
-  "modifiers": [
+  "duration_ticks": 50,
+  "energy": 20000,
+  "energy_per_stand": 5000,
+  "inputs": [
     {
-      "tag": "c:dyes/cyan"
+      "item": "actuallyadditions:palis_crystal",
+      "count": 1
     },
     {
-      "item": "minecraft:prismarine_shard"
+      "tag": "c:dyes/cyan",
+      "count": 1
     },
     {
-      "item": "minecraft:prismarine_shard"
+      "item": "minecraft:prismarine_shard",
+      "count": 1
     },
     {
-      "item": "minecraft:prismarine_shard"
+      "item": "minecraft:prismarine_shard",
+      "count": 1
+    },
+    {
+      "item": "minecraft:prismarine_shard",
+      "count": 1
     }
   ],
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:empowered_palis_crystal"
-  },
-  "time": 50
+  "outputs": [
+    {
+      "item": "actuallyadditions:empowered_palis_crystal",
+      "count": 1
+    }
+  ],
+  "color": 2437779
 }

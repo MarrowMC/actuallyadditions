@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "actuallyadditions:black_quartz_ore"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 2,
-        "id": "actuallyadditions:black_quartz"
-      }
+      "item": "actuallyadditions:black_quartz_ore",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:black_quartz",
+      "count": 2
     }
   ]
 }

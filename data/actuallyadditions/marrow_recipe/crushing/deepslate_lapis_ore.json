@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:deepslate_lapis_ore"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 12,
-        "id": "minecraft:lapis_lazuli"
-      }
+      "item": "minecraft:deepslate_lapis_ore",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:lapis_lazuli",
+      "count": 12
     }
   ]
 }

@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:dandelion"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 3,
-        "id": "minecraft:yellow_dye"
-      }
+      "item": "minecraft:dandelion",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:yellow_dye",
+      "count": 3
     }
   ]
 }

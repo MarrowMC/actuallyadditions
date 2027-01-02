@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:allium"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 3,
-        "id": "minecraft:magenta_dye"
-      }
+      "item": "minecraft:allium",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:magenta_dye",
+      "count": 3
     }
   ]
 }

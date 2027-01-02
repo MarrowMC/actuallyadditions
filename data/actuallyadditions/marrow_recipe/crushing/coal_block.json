@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:coal_block"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 9,
-        "id": "minecraft:coal"
-      }
+      "item": "minecraft:coal_block",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:coal",
+      "count": 9
     }
   ]
 }

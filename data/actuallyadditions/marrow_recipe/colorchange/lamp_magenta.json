@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:color_change",
-  "ingredient": {
-    "item": "actuallyadditions:lamp_orange"
-  },
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:lamp_magenta"
-  }
+  "energy": 200,
+  "inputs": [
+    {
+      "item": "actuallyadditions:lamp_orange",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:lamp_magenta",
+      "count": 1
+    }
+  ]
 }

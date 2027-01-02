@@ -1,4 +1,16 @@
 {
   "type": "marrow:custom_crafting",
-  "id": "actuallyadditions:drill_coloring/dye_drill_light_blue"
+  "id": "actuallyadditions:drill_coloring/dye_drill_light_blue",
+  "category": "equipment",
+  "group": "actuallyadditions:drill_coloring",
+  "pattern": [
+    "DY"
+  ],
+  "key": {
+    "D": "#actuallyadditions:drills",
+    "Y": "#c:dyes/light_blue"
+  },
+  "result": {
+    "id": "actuallyadditions:drill_light_blue"
+  }
 }
