@@ -1,14 +1,23 @@
 {
   "type": "actuallyadditions:coffee_ingredient",
+  "inputs": [
+    {
+      "item": "minecraft:pufferfish",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:coffee_cup",
+      "count": 1
+    }
+  ],
+  "max_amplifier": 2,
   "effects": [
     {
       "amplifier": 0,
       "duration": 10,
       "effect": "minecraft:water_breathing"
     }
-  ],
-  "ingredient": {
-    "item": "minecraft:pufferfish"
-  },
-  "max_amplifier": 2
+  ]
 }

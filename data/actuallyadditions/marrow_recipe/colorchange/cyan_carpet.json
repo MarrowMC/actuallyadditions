@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:color_change",
-  "ingredient": {
-    "item": "minecraft:light_gray_carpet"
-  },
-  "result": {
-    "count": 1,
-    "id": "minecraft:cyan_carpet"
-  }
+  "energy": 200,
+  "inputs": [
+    {
+      "item": "minecraft:light_gray_carpet",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:cyan_carpet",
+      "count": 1
+    }
+  ]
 }

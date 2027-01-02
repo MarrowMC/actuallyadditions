@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:diamond_horse_armor"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 6,
-        "id": "minecraft:diamond"
-      }
+      "item": "minecraft:diamond_horse_armor",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:diamond",
+      "count": 6
     }
   ]
 }

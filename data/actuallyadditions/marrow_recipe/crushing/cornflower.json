@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:cornflower"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 3,
-        "id": "minecraft:blue_dye"
-      }
+      "item": "minecraft:cornflower",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:blue_dye",
+      "count": 3
     }
   ]
 }

@@ -1,27 +1,35 @@
 {
   "type": "actuallyadditions:empowering",
-  "base": {
-    "item": "actuallyadditions:emeradic_crystal"
-  },
-  "color": 3492376,
-  "energy": 5000,
-  "modifiers": [
+  "duration_ticks": 50,
+  "energy": 20000,
+  "energy_per_stand": 5000,
+  "inputs": [
     {
-      "tag": "c:dyes/lime"
+      "item": "actuallyadditions:emeradic_crystal",
+      "count": 1
     },
     {
-      "item": "minecraft:short_grass"
+      "tag": "c:dyes/lime",
+      "count": 1
     },
     {
-      "tag": "minecraft:saplings"
+      "item": "minecraft:short_grass",
+      "count": 1
     },
     {
-      "tag": "c:slimeballs"
+      "tag": "minecraft:saplings",
+      "count": 1
+    },
+    {
+      "tag": "c:slimeballs",
+      "count": 1
     }
   ],
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:empowered_emeradic_crystal"
-  },
-  "time": 50
+  "outputs": [
+    {
+      "item": "actuallyadditions:empowered_emeradic_crystal",
+      "count": 1
+    }
+  ],
+  "color": 3492376
 }

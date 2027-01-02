@@ -1,27 +1,35 @@
 {
   "type": "actuallyadditions:empowering",
-  "base": {
-    "item": "actuallyadditions:enori_crystal"
-  },
-  "color": 13421772,
-  "energy": 5000,
-  "modifiers": [
+  "duration_ticks": 50,
+  "energy": 20000,
+  "energy_per_stand": 5000,
+  "inputs": [
     {
-      "tag": "c:dyes/gray"
+      "item": "actuallyadditions:enori_crystal",
+      "count": 1
     },
     {
-      "item": "minecraft:snowball"
+      "tag": "c:dyes/gray",
+      "count": 1
     },
     {
-      "item": "minecraft:stone_button"
+      "item": "minecraft:snowball",
+      "count": 1
     },
     {
-      "tag": "c:cobblestones"
+      "item": "minecraft:stone_button",
+      "count": 1
+    },
+    {
+      "tag": "c:cobblestones",
+      "count": 1
     }
   ],
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:empowered_enori_crystal"
-  },
-  "time": 50
+  "outputs": [
+    {
+      "item": "actuallyadditions:empowered_enori_crystal",
+      "count": 1
+    }
+  ],
+  "color": 13421772
 }

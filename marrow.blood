@@ -5,7 +5,7 @@ Mod {
     name: "Actually Additions (Unofficial Marrow Port)"
     version: "0.0.2"
     side: .Both
-    sdk: "^0.3.17"
+    sdk: "^0.3.33"
     mc: ["26.4.1"]
     license: "MIT"
     description: "Automation, wireless laser relays, phantomfaces, Atomic Reconstructor, Empowerer, canola oil power, crops, coffee, drills, and handy gadgets. Unofficial Marrow port of Ellpeck/ActuallyAdditions (v1.3.26)."

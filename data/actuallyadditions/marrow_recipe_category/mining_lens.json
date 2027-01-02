@@ -1,0 +1,12 @@
+{
+  "id": "actuallyadditions:mining_lens",
+  "title_key": "jei.actuallyadditions.mining_lens",
+  "title": "Lens of the Miner",
+  "icon": "actuallyadditions:lens_of_the_miner",
+  "workstations": [
+    "actuallyadditions:atomic_reconstructor"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 30
+}

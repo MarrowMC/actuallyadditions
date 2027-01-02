@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:rose_bush"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 4,
-        "id": "minecraft:red_dye"
-      }
+      "item": "minecraft:rose_bush",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:red_dye",
+      "count": 4
     }
   ]
 }

@@ -1,0 +1,12 @@
+{
+  "id": "actuallyadditions:coffee_ingredient",
+  "title_key": "container.actuallyadditions.coffeeMachine",
+  "title": "Coffee Maker",
+  "icon": "actuallyadditions:coffee_machine",
+  "workstations": [
+    "actuallyadditions:coffee_machine"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 90
+}

@@ -1,11 +1,17 @@
 {
   "type": "actuallyadditions:mining_lens",
-  "ingredient": {
-    "tag": "actuallyadditions:stone_ore_replaceables"
-  },
-  "result": {
-    "count": 1,
-    "id": "minecraft:diamond_ore"
-  },
+  "energy": 60000,
+  "inputs": [
+    {
+      "tag": "actuallyadditions:stone_ore_replaceables",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:diamond_ore",
+      "count": 1
+    }
+  ],
   "weight": 50
 }

@@ -1,0 +1,12 @@
+{
+  "id": "actuallyadditions:laser",
+  "title_key": "container.actuallyadditions.reconstructor",
+  "title": "Atomic Reconstructor",
+  "icon": "actuallyadditions:atomic_reconstructor",
+  "workstations": [
+    "actuallyadditions:atomic_reconstructor"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 10
+}

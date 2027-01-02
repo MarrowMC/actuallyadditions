@@ -1,12 +1,18 @@
 {
   "type": "actuallyadditions:mining_lens",
-  "ingredient": {
-    "tag": "actuallyadditions:stone_ore_replaceables"
-  },
-  "result": {
-    "count": 1,
-    "id": "elementsofpower:citrine_ore"
-  },
+  "energy": 60000,
+  "inputs": [
+    {
+      "tag": "actuallyadditions:stone_ore_replaceables",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "elementsofpower:citrine_ore",
+      "count": 1
+    }
+  ],
   "weight": 25,
   "optional_mod": "elementsofpower"
 }

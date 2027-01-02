@@ -1,21 +1,22 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "minecraft:gravel"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 1,
-        "id": "minecraft:flint"
-      }
+      "item": "minecraft:gravel",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:flint",
+      "count": 1
     },
     {
-      "chance": 0.5,
-      "result": {
-        "count": 1,
-        "id": "minecraft:flint"
-      }
+      "item": "minecraft:flint",
+      "count": 1,
+      "chance": 0.5
     }
   ]
 }

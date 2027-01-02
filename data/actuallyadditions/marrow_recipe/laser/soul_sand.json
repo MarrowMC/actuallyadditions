@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:laser",
   "energy": 20000,
-  "ingredient": {
-    "tag": "c:sands"
-  },
-  "result": {
-    "id": "minecraft:soul_sand"
-  }
+  "inputs": [
+    {
+      "tag": "c:sands",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:soul_sand",
+      "count": 1
+    }
+  ]
 }

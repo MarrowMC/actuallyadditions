@@ -1,27 +1,35 @@
 {
   "type": "actuallyadditions:empowering",
-  "base": {
-    "item": "actuallyadditions:diamatine_crystal"
-  },
-  "color": 6522834,
-  "energy": 5000,
-  "modifiers": [
+  "duration_ticks": 50,
+  "energy": 20000,
+  "energy_per_stand": 5000,
+  "inputs": [
     {
-      "tag": "c:dyes/light_blue"
+      "item": "actuallyadditions:diamatine_crystal",
+      "count": 1
     },
     {
-      "item": "minecraft:clay_ball"
+      "tag": "c:dyes/light_blue",
+      "count": 1
     },
     {
-      "item": "minecraft:clay_ball"
+      "item": "minecraft:clay_ball",
+      "count": 1
     },
     {
-      "item": "minecraft:clay"
+      "item": "minecraft:clay_ball",
+      "count": 1
+    },
+    {
+      "item": "minecraft:clay",
+      "count": 1
     }
   ],
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:empowered_diamatine_crystal"
-  },
-  "time": 50
+  "outputs": [
+    {
+      "item": "actuallyadditions:empowered_diamatine_crystal",
+      "count": 1
+    }
+  ],
+  "color": 6522834
 }

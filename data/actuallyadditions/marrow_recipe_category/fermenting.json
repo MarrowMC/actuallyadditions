@@ -1,0 +1,11 @@
+{
+  "id": "actuallyadditions:fermenting",
+  "title_key": "container.actuallyadditions.fermenting_barrel",
+  "title": "Fermenting Barrel",
+  "icon": "actuallyadditions:fermenting_barrel",
+  "workstations": [
+    "actuallyadditions:fermenting_barrel"
+  ],
+  "layout": "fluid_processing",
+  "sort_order": 70
+}

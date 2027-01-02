@@ -1,4 +1,16 @@
 {
   "type": "marrow:custom_crafting",
-  "id": "actuallyadditions:drill_coloring/dye_drill_pink"
+  "id": "actuallyadditions:drill_coloring/dye_drill_pink",
+  "category": "equipment",
+  "group": "actuallyadditions:drill_coloring",
+  "pattern": [
+    "DY"
+  ],
+  "key": {
+    "D": "#actuallyadditions:drills",
+    "Y": "#c:dyes/pink"
+  },
+  "result": {
+    "id": "actuallyadditions:drill_pink"
+  }
 }

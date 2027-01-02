@@ -1,10 +1,16 @@
 {
   "type": "actuallyadditions:laser",
   "energy": 40,
-  "ingredient": {
-    "tag": "c:dusts/redstone"
-  },
-  "result": {
-    "id": "actuallyadditions:restonia_crystal"
-  }
+  "inputs": [
+    {
+      "tag": "c:dusts/redstone",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "actuallyadditions:restonia_crystal",
+      "count": 1
+    }
+  ]
 }

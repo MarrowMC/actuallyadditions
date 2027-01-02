@@ -1,27 +1,35 @@
 {
   "type": "actuallyadditions:empowering",
-  "base": {
-    "item": "actuallyadditions:restonia_crystal_block"
-  },
-  "color": 10365735,
-  "energy": 50000,
-  "modifiers": [
+  "duration_ticks": 500,
+  "energy": 200000,
+  "energy_per_stand": 50000,
+  "inputs": [
     {
-      "tag": "c:dyes/red"
+      "item": "actuallyadditions:restonia_crystal_block",
+      "count": 1
     },
     {
-      "item": "minecraft:nether_brick"
+      "tag": "c:dyes/red",
+      "count": 1
     },
     {
-      "tag": "c:dusts/redstone"
+      "item": "minecraft:nether_brick",
+      "count": 1
     },
     {
-      "item": "minecraft:brick"
+      "tag": "c:dusts/redstone",
+      "count": 1
+    },
+    {
+      "item": "minecraft:brick",
+      "count": 1
     }
   ],
-  "result": {
-    "count": 1,
-    "id": "actuallyadditions:empowered_restonia_crystal_block"
-  },
-  "time": 500
+  "outputs": [
+    {
+      "item": "actuallyadditions:empowered_restonia_crystal_block",
+      "count": 1
+    }
+  ],
+  "color": 10365735
 }

@@ -1,14 +1,17 @@
 {
   "type": "actuallyadditions:crushing",
-  "ingredient": {
-    "item": "actuallyadditions:rice"
-  },
-  "result": [
+  "duration_ticks": 100,
+  "energy_per_tick": 40,
+  "inputs": [
     {
-      "result": {
-        "count": 2,
-        "id": "minecraft:sugar"
-      }
+      "item": "actuallyadditions:rice",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:sugar",
+      "count": 2
     }
   ]
 }

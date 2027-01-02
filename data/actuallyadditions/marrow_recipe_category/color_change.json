@@ -1,0 +1,12 @@
+{
+  "id": "actuallyadditions:color_change",
+  "title_key": "item.actuallyadditions.lens_of_color",
+  "title": "Lens of Color",
+  "icon": "actuallyadditions:lens_of_color",
+  "workstations": [
+    "actuallyadditions:atomic_reconstructor"
+  ],
+  "layout": "processing",
+  "energy_unit": "FE",
+  "sort_order": 20
+}

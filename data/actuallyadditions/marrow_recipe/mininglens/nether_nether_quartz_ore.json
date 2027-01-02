@@ -1,11 +1,17 @@
 {
   "type": "actuallyadditions:mining_lens",
-  "ingredient": {
-    "tag": "c:ore_bearing_ground/netherrack"
-  },
-  "result": {
-    "count": 1,
-    "id": "minecraft:nether_quartz_ore"
-  },
+  "energy": 60000,
+  "inputs": [
+    {
+      "tag": "c:ore_bearing_ground/netherrack",
+      "count": 1
+    }
+  ],
+  "outputs": [
+    {
+      "item": "minecraft:nether_quartz_ore",
+      "count": 1
+    }
+  ],
   "weight": 3000
 }

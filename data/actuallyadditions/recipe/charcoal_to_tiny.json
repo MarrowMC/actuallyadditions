@@ -1,4 +1,15 @@
 {
   "type": "marrow:custom_crafting",
-  "id": "actuallyadditions:charcoal_to_tiny"
+  "id": "actuallyadditions:charcoal_to_tiny",
+  "category": "misc",
+  "pattern": [
+    "C"
+  ],
+  "key": {
+    "C": "minecraft:charcoal"
+  },
+  "result": {
+    "id": "actuallyadditions:tiny_charcoal",
+    "count": 8
+  }
 }
